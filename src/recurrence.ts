@@ -38,17 +38,16 @@ export class Recurrence {
   }
 
   // ✅ Streaming recurrence via async iterators
-  async *asAsyncIterable(tickRate: number = 1000) {
+  async *asAsyncIterable(limit?: number): AsyncGenerator<DateTime> {
     let currentDate = this.start;
     let count = 0;
 
     while (true) {
       if (this.maxOccurrences !== undefined && count >= this.maxOccurrences) return;
-      if (this.stopDate && currentDate.date.getTime() > this.stopDate.date.getTime()) return;
+      if (this.stopDate && currentDate.getTime() > this.stopDate.getTime()) return;
+      if (limit !== undefined && count >= limit) return;
 
       yield currentDate;
-      await new Promise((resolve) => setTimeout(resolve, tickRate));
-
       currentDate = currentDate.add(this.interval, this.unit);
       count++;
     }

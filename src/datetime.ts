@@ -99,11 +99,50 @@ export class DateTime {
 
   // ✅ Create a DateTime instance from a date string, timestamp, or Date object
   static from(input: string | number | Date): DateTime {
-    if (typeof input === "number") return new DateTime(new Date(input));
-    if (input instanceof Date) return new DateTime(input);
+    if (typeof input === "number") {
+      // Handle timestamp (assumed to be UTC milliseconds)
+      const date = new Date(0);
+      date.setUTCMilliseconds(input);
+      return new DateTime(date);
+    }
+    if (input instanceof Date) {
+      return new DateTime(input);
+    }
     if (typeof input === "string") {
+      // Handle ISO string with timezone
+      if (input.includes("Z") || input.includes("+") || input.includes("-")) {
+        return new DateTime(new Date(input));
+      }
+
+      // Handle common non-ISO formats
+      const formats = [
+        /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, // MM/DD/YYYY
+        /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/, // YYYY/MM/DD
+        /^(\d{4})-(\d{1,2})-(\d{1,2})$/,   // YYYY-MM-DD
+      ];
+
+      for (const format of formats) {
+        const match = input.match(format);
+        if (match) {
+          // For MM/DD/YYYY format, rearrange to YYYY-MM-DD
+          const [_, ...parts] = match;
+          const dateStr = format === formats[0] 
+            ? `${parts[2]}-${parts[0].padStart(2, "0")}-${parts[1].padStart(2, "0")}`
+            : `${parts[0]}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
+          
+          // Create UTC date
+          const parsed = new Date(dateStr + "T00:00:00Z");
+          if (!isNaN(parsed.getTime())) {
+            return new DateTime(parsed);
+          }
+        }
+      }
+
+      // Fallback to standard parsing
       const parsed = new Date(input);
-      if (!isNaN(parsed.getTime())) return new DateTime(parsed);
+      if (!isNaN(parsed.getTime())) {
+        return new DateTime(parsed);
+      }
     }
     throw new Error("Invalid date input");
   }
@@ -143,16 +182,16 @@ export class DateTime {
   recur(interval: number, unit: TimeUnit, maxOccurrences?: number): Recurrence {
     return new Recurrence(this, interval, unit, maxOccurrences);
   }
-    // ✅ Format the date using a moment.js-style format string
+
   format(pattern: string): string {
     const tokens: Record<string, string> = {
-      YYYY: this.date.getFullYear().toString(),
-      MM: String(this.date.getMonth() + 1).padStart(2, "0"),
-      DD: String(this.date.getDate()).padStart(2, "0"),
-      HH: String(this.date.getHours()).padStart(2, "0"),
-      mm: String(this.date.getMinutes()).padStart(2, "0"),
-      ss: String(this.date.getSeconds()).padStart(2, "0"),
-      SSS: String(this.date.getMilliseconds()).padStart(3, "0"),
+      YYYY: this.date.getUTCFullYear().toString(),
+      MM: String(this.date.getUTCMonth() + 1).padStart(2, "0"),
+      DD: String(this.date.getUTCDate()).padStart(2, "0"),
+      HH: String(this.date.getUTCHours()).padStart(2, "0"),
+      mm: String(this.date.getUTCMinutes()).padStart(2, "0"),
+      ss: String(this.date.getUTCSeconds()).padStart(2, "0"),
+      SSS: String(this.date.getUTCMilliseconds()).padStart(3, "0"),
     };
 
     return pattern.replace(/\b(YYYY|MM|DD|HH|mm|ss|SSS)\b/g, (match) => tokens[match]);
@@ -201,9 +240,28 @@ diff(other: DateTime): Duration;
 
 // ✅ Single implementation that supports both
 diff(other: DateTime, unit?: TimeUnit): number | Duration {
-  const diffMs = this.date.getTime() - other.date.getTime();
+  // Use UTC timestamps to avoid DST issues
+  const thisUTC = Date.UTC(
+    this.date.getUTCFullYear(),
+    this.date.getUTCMonth(),
+    this.date.getUTCDate(),
+    this.date.getUTCHours(),
+    this.date.getUTCMinutes(),
+    this.date.getUTCSeconds(),
+    this.date.getUTCMilliseconds()
+  );
+  const otherUTC = Date.UTC(
+    other.date.getUTCFullYear(),
+    other.date.getUTCMonth(),
+    other.date.getUTCDate(),
+    other.date.getUTCHours(),
+    other.date.getUTCMinutes(),
+    other.date.getUTCSeconds(),
+    other.date.getUTCMilliseconds()
+  );
+  const diffMs = thisUTC - otherUTC; // Swap back to original order
 
-  if (!unit) return Duration.from(diffMs, TimeUnit.Milliseconds); // Use static factory method
+  if (!unit) return Duration.from(diffMs, TimeUnit.Milliseconds);
 
   switch (unit) {
     case TimeUnit.Milliseconds:
@@ -228,5 +286,10 @@ diff(other: DateTime, unit?: TimeUnit): number | Duration {
   // ✅ Convert to an ISO 8601 string
   toISOString(): string {
     return this.date.toISOString();
+  }
+
+  // ✅ Get timestamp in milliseconds
+  getTime(): number {
+    return this.date.getTime();
   }
 }
