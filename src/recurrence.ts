@@ -3,18 +3,56 @@ import { Interval } from "./interval";
 
 export class Recurrence {
 
-  private start: DateTime;
-  private interval: number;
-  private unit: TimeUnit;
+  private startDate: DateTime;
+  private readonly interval: number;
+  private readonly unit: TimeUnit;
   private maxOccurrences?: number;
+  private currentDate: DateTime;
   private stopDate?: DateTime;
   private filterInterval?: Interval;
 
-  constructor(start: DateTime, interval: number, unit: TimeUnit, maxOccurrences?: number) {
-    this.start = start;
+  constructor(startDate: DateTime, interval: number, unit: TimeUnit, maxOccurrences?: number) {
+    this.startDate = startDate;
     this.interval = interval;
     this.unit = unit;
     this.maxOccurrences = maxOccurrences;
+    this.currentDate = startDate;
+  }
+
+  starting(startDate: string | DateTime): Recurrence {
+    const parsedDate = typeof startDate === 'string' ? DateTime.parse(startDate) : startDate;
+    if (!parsedDate) {
+      throw new Error('Invalid start date');
+    }
+    this.startDate = parsedDate;
+    this.currentDate = parsedDate;
+    return this;
+  }
+
+  next(): DateTime | null {
+    if (this.maxOccurrences !== undefined && this.maxOccurrences <= 0) {
+      return null;
+    }
+
+    const result = this.currentDate;
+    this.currentDate = this.currentDate.add(this.interval, this.unit);
+
+    if (this.maxOccurrences !== undefined) {
+      this.maxOccurrences--;
+    }
+
+    return result;
+  }
+
+  hasNext(): boolean {
+    return this.maxOccurrences === undefined || this.maxOccurrences > 0;
+  }
+
+  reset(): void {
+    this.currentDate = this.startDate;
+    if (this.maxOccurrences !== undefined) {
+      this.maxOccurrences = this.maxOccurrences;
+    }
   }
 
   until(endDate: string | Date): this {
@@ -30,7 +68,7 @@ export class Recurrence {
 
   // ✅ Generate all occurrences immediately
   get(): DateTime[] {
-    let currentDate = this.start;
+    let currentDate = this.startDate;
     let count = 0;
     const occurrences: DateTime[] = [];
 
@@ -48,7 +86,7 @@ export class Recurrence {
 
   // ✅ Streaming recurrence via async iterators
   async *asAsyncIterable(tickRate: number = 10, limit?: number) {
-    let currentDate = this.start;
+    let currentDate = this.startDate;
     let count = 0;
 
     while (true) {
