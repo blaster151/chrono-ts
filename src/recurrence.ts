@@ -1,11 +1,14 @@
 import { DateTime, TimeUnit } from "./datetime";
+import { Interval } from "./interval";
 
 export class Recurrence {
+
   private start: DateTime;
   private interval: number;
   private unit: TimeUnit;
   private maxOccurrences?: number;
   private stopDate?: DateTime;
+  private filterInterval?: Interval;
 
   constructor(start: DateTime, interval: number, unit: TimeUnit, maxOccurrences?: number) {
     this.start = start;
@@ -19,6 +22,12 @@ export class Recurrence {
     return this;
   }
 
+    // ✅ Limit recurrence to a specific interval
+    within(interval: Interval): this {
+        this.filterInterval = interval;
+        return this;
+    }
+
   // ✅ Generate all occurrences immediately
   get(): DateTime[] {
     let currentDate = this.start;
@@ -27,7 +36,7 @@ export class Recurrence {
 
     while (true) {
       if (this.maxOccurrences !== undefined && count >= this.maxOccurrences) break;
-      if (this.stopDate && currentDate.date.getTime() > this.stopDate.date.getTime()) break;
+      if (this.stopDate && currentDate.getTime() > this.stopDate.getTime()) break;
 
       occurrences.push(currentDate);
       currentDate = currentDate.add(this.interval, this.unit);
@@ -38,7 +47,7 @@ export class Recurrence {
   }
 
   // ✅ Streaming recurrence via async iterators
-  async *asAsyncIterable(limit?: number): AsyncGenerator<DateTime> {
+  async *asAsyncIterable(tickRate: number = 10, limit?: number) {
     let currentDate = this.start;
     let count = 0;
 
@@ -48,6 +57,7 @@ export class Recurrence {
       if (limit !== undefined && count >= limit) return;
 
       yield currentDate;
+      await new Promise((resolve) => setTimeout(resolve, tickRate));
       currentDate = currentDate.add(this.interval, this.unit);
       count++;
     }

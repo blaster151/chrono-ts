@@ -27,17 +27,17 @@ describe("DateTime Recurrence", () => {
   test("should stream recurrence dynamically", async () => {
     const recurring = DateTime.from("2025-03-19")
       .recur(1, TimeUnit.Seconds)
-      .asAsyncIterable(10);
+      .asAsyncIterable(1, 3);
 
     const results: string[] = [];
     for await (const dt of recurring) {
       results.push(dt.format("YYYY-MM-DD HH:mm:ss"));
     }
 
-    expect(results.length).toBe(10);
+    expect(results.length).toBe(3);
     expect(results[0]).toBe("2025-03-19 00:00:00");
-    expect(results[9]).toBe("2025-03-19 00:00:09");
-  });
+    expect(results[2]).toBe("2025-03-19 00:00:02");
+  }, 1000);
 
   test("should return an empty array if no occurrences fit", () => {
     const recurring = DateTime.from("2025-03-19")

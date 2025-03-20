@@ -106,45 +106,19 @@ export class DateTime {
       return new DateTime(date);
     }
     if (input instanceof Date) {
-      return new DateTime(input);
+      // Create a new Date to avoid modifying the input
+      const date = new Date(input.getTime());
+      return new DateTime(date);
     }
     if (typeof input === "string") {
-      // Handle ISO string with timezone
-      if (input.includes("Z") || input.includes("+") || input.includes("-")) {
-        return new DateTime(new Date(input));
+      // Handle ISO string
+      const date = new Date(input);
+      if (isNaN(date.getTime())) {
+        throw new Error("Invalid date string");
       }
-
-      // Handle common non-ISO formats
-      const formats = [
-        /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, // MM/DD/YYYY
-        /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/, // YYYY/MM/DD
-        /^(\d{4})-(\d{1,2})-(\d{1,2})$/,   // YYYY-MM-DD
-      ];
-
-      for (const format of formats) {
-        const match = input.match(format);
-        if (match) {
-          // For MM/DD/YYYY format, rearrange to YYYY-MM-DD
-          const [_, ...parts] = match;
-          const dateStr = format === formats[0] 
-            ? `${parts[2]}-${parts[0].padStart(2, "0")}-${parts[1].padStart(2, "0")}`
-            : `${parts[0]}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
-          
-          // Create UTC date
-          const parsed = new Date(dateStr + "T00:00:00Z");
-          if (!isNaN(parsed.getTime())) {
-            return new DateTime(parsed);
-          }
-        }
-      }
-
-      // Fallback to standard parsing
-      const parsed = new Date(input);
-      if (!isNaN(parsed.getTime())) {
-        return new DateTime(parsed);
-      }
+      return new DateTime(date);
     }
-    throw new Error("Invalid date input");
+    throw new Error("Invalid input type");
   }
 
   // ✅ Implementing parse() to handle flexible input formats
@@ -234,54 +208,39 @@ export class DateTime {
     return this.add(-value, unit);
   }
 
-// ✅ Overload signatures
-diff(other: DateTime, unit: TimeUnit): number;
-diff(other: DateTime): Duration;
+  // ✅ Overload signatures
+  diff(other: DateTime, unit: TimeUnit): number;
+  diff(other: DateTime): Duration;
 
-// ✅ Single implementation that supports both
-diff(other: DateTime, unit?: TimeUnit): number | Duration {
-  // Use UTC timestamps to avoid DST issues
-  const thisUTC = Date.UTC(
-    this.date.getUTCFullYear(),
-    this.date.getUTCMonth(),
-    this.date.getUTCDate(),
-    this.date.getUTCHours(),
-    this.date.getUTCMinutes(),
-    this.date.getUTCSeconds(),
-    this.date.getUTCMilliseconds()
-  );
-  const otherUTC = Date.UTC(
-    other.date.getUTCFullYear(),
-    other.date.getUTCMonth(),
-    other.date.getUTCDate(),
-    other.date.getUTCHours(),
-    other.date.getUTCMinutes(),
-    other.date.getUTCSeconds(),
-    other.date.getUTCMilliseconds()
-  );
-  const diffMs = thisUTC - otherUTC; // Swap back to original order
+  // ✅ Single implementation that supports both
+  diff(other: DateTime, unit?: TimeUnit): number | Duration {
+    const thisDate = this.date;
+    const otherDate = other.date;
+    
+    // Calculate difference in milliseconds using UTC to avoid DST issues
+    const diffMs = thisDate.getTime() - otherDate.getTime();
 
-  if (!unit) return Duration.from(diffMs, TimeUnit.Milliseconds);
+    if (!unit) return Duration.from(diffMs, TimeUnit.Milliseconds);
 
-  switch (unit) {
-    case TimeUnit.Milliseconds:
-      return diffMs;
-    case TimeUnit.Seconds:
-      return diffMs / 1000;
-    case TimeUnit.Minutes:
-      return diffMs / (1000 * 60);
-    case TimeUnit.Hours:
-      return diffMs / (1000 * 60 * 60);
-    case TimeUnit.Days:
-      return diffMs / (1000 * 60 * 60 * 24);
-    case TimeUnit.Weeks:
-      return diffMs / (1000 * 60 * 60 * 24 * 7);
-    case TimeUnit.Months:
-      return diffMs / (1000 * 60 * 60 * 24 * 30.44); // Approximate
-    case TimeUnit.Years:
-      return diffMs / (1000 * 60 * 60 * 24 * 365.25); // Leap year safe
+    switch (unit) {
+      case TimeUnit.Milliseconds:
+        return diffMs;
+      case TimeUnit.Seconds:
+        return Math.floor(diffMs / 1000);
+      case TimeUnit.Minutes:
+        return Math.floor(diffMs / (1000 * 60));
+      case TimeUnit.Hours:
+        return Math.floor(diffMs / (1000 * 60 * 60));
+      case TimeUnit.Days:
+        return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+      case TimeUnit.Weeks:
+        return Math.floor(diffMs / (1000 * 60 * 60 * 24 * 7));
+      case TimeUnit.Months:
+        return Math.floor(diffMs / (1000 * 60 * 60 * 24 * 30.44));
+      case TimeUnit.Years:
+        return Math.floor(diffMs / (1000 * 60 * 60 * 24 * 365.25));
+    }
   }
-}  
 
   // ✅ Convert to an ISO 8601 string
   toISOString(): string {
@@ -291,5 +250,84 @@ diff(other: DateTime, unit?: TimeUnit): number | Duration {
   // ✅ Get timestamp in milliseconds
   getTime(): number {
     return this.date.getTime();
+  }
+
+  
+  // ✅ Check if this DateTime is in a leap year
+  isInLeapYear(): boolean {
+    const year = this.date.getFullYear();
+    return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  }
+
+  // ✅ Check if this DateTime is in Daylight Saving Time (DST)
+  isInDST(): boolean {
+    const janOffset = new Date(this.date.getFullYear(), 0, 1).getTimezoneOffset();
+    const julOffset = new Date(this.date.getFullYear(), 6, 1).getTimezoneOffset();
+    return this.date.getTimezoneOffset() < Math.max(janOffset, julOffset);
+  }
+
+  // ✅ Get the time zone offset in minutes (or formatted string)
+  getTimeZoneOffset(formatted = false): string | number {
+    const offsetMinutes = this.date.getTimezoneOffset();
+    if (!formatted) return offsetMinutes;
+    const absOffset = Math.abs(offsetMinutes);
+    const hours = Math.floor(absOffset / 60);
+    const minutes = absOffset % 60;
+    return `${offsetMinutes < 0 ? "+" : "-"}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  }
+
+  // ✅ Convert to another time zone (Intl API)
+  convertToTimeZone(targetTimeZone: string): DateTime {
+    try {
+      const isoString = this.date.toISOString();
+      const formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: targetTimeZone,
+        hour12: false,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        timeZoneName: "short"
+      });
+
+      const parts = formatter.formatToParts(new Date(isoString));
+      const values: Record<string, string> = {};
+      parts.forEach(({ type, value }) => {
+        if (type !== "literal") values[type] = value;
+      });
+
+      const convertedDateString = `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}.000Z`;
+      return new DateTime(new Date(convertedDateString));
+    } catch (e) {
+      throw new Error(`Invalid time zone: ${targetTimeZone}`);
+    }
+  }
+
+  // ✅ Get the time zone name
+  getTimeZoneName(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
+  // ✅ Helper function to convert time units to milliseconds
+  private static getUnitMilliseconds(unit: string): number {
+    switch (unit) {
+      case "seconds":
+      case "second": return 1000;
+      case "minutes":
+      case "minute": return 1000 * 60;
+      case "hours":
+      case "hour": return 1000 * 60 * 60;
+      case "days":
+      case "day": return 1000 * 60 * 60 * 24;
+      case "weeks":
+      case "week": return 1000 * 60 * 60 * 24 * 7;
+      case "months":
+      case "month": return 1000 * 60 * 60 * 24 * 30.44; // Approximate month length
+      case "years":
+      case "year": return 1000 * 60 * 60 * 24 * 365.25; // Leap year safe
+      default: return 0;
+    }
   }
 }
