@@ -1,0 +1,47 @@
+import { describe, test, expect } from "vitest";
+import { DateTime, TimeUnit } from "../src/datetime";
+
+describe("DateTime Recurrence", () => {
+  test("should generate correct recurring dates", () => {
+    const recurring = DateTime.recur("2025-03-19", 1, TimeUnit.Days, 3).get();
+    expect(recurring.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
+      "2025-03-19",
+      "2025-03-20",
+      "2025-03-21",
+    ]);
+  });
+
+  test("should stop recurrence at a specific date", () => {
+    const recurring = DateTime.recur("2025-03-19", 1, TimeUnit.Days)
+      .until("2025-03-21")
+      .get();
+
+    expect(recurring.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
+      "2025-03-19",
+      "2025-03-20",
+      "2025-03-21",
+    ]);
+  });
+
+  test("should stream recurrence dynamically", async () => {
+    const recurring = DateTime.recur("2025-03-19", 1, TimeUnit.Seconds).asAsyncIterable(10);
+
+    const results: string[] = [];
+    let count = 0;
+    for await (const dt of recurring) {
+      results.push(dt.format("YYYY-MM-DD HH:mm:ss"));
+      count++;
+      if (count >= 3) break;
+    }
+
+    expect(results.length).toBe(3);
+  });
+
+  test("should return an empty array if no occurrences fit", () => {
+    const recurring = DateTime.recur("2025-03-19", 1, TimeUnit.Days)
+      .until("2025-03-18") // Invalid range
+      .get();
+
+    expect(recurring).toEqual([]);
+  });
+});

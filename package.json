@@ -1,0 +1,49 @@
+{
+  "name": "chronos-ts",
+  "version": "1.0.0",
+  "description": "A lightweight, TypeScript-first date and time library with recurrence, durations, and streaming support.",
+  "keywords": ["date", "datetime", "time", "typescript", "luxon", "moment", "date-fns", "rxjs", "recurrence"],
+  "license": "MIT",
+  "author": "Your Name <your.email@example.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/chronos-ts"
+  },
+  "homepage": "https://github.com/yourusername/chronos-ts#readme",
+  "bugs": {
+    "url": "https://github.com/yourusername/chronos-ts/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/index.d.ts",
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.cjs.json",
+    "test": "vitest",
+    "test:watch": "vitest --watch",
+    "test:coverage": "vitest --coverage",
+    "lint": "eslint . --ext .ts",
+    "format": "prettier --write .",
+    "prepare": "npm run build"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0",
+    "eslint": "^8.47.0",
+    "prettier": "^3.0.0"
+  }
+}
