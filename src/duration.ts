@@ -1,3 +1,5 @@
+import { TimeUnit } from './types';
+
 export class Duration {
   private readonly milliseconds: number;
 
@@ -18,7 +20,46 @@ export class Duration {
     }
   }
 
-  // ✅ Convert duration to specific units
+  // Format duration for human-readable output
+  format(): string {
+    let totalSeconds = Math.abs(this.as(TimeUnit.Seconds)); // Ensure positive for breakdown
+    const isNegative = this.milliseconds < 0;
+
+    const parts: string[] = [];
+    const addPart = (value: number, unit: string) => {
+      if (value > 0) parts.push(`${value} ${unit}${value !== 1 ? "s" : ""}`);
+    };
+
+    const years = Math.floor(totalSeconds / (60 * 60 * 24 * 365.25));
+    totalSeconds %= 60 * 60 * 24 * 365.25;
+
+    const months = Math.floor(totalSeconds / (60 * 60 * 24 * 30.44));
+    totalSeconds %= 60 * 60 * 24 * 30.44;
+
+    const weeks = Math.floor(totalSeconds / (60 * 60 * 24 * 7));
+    totalSeconds %= 60 * 60 * 24 * 7;
+
+    const days = Math.floor(totalSeconds / (60 * 60 * 24));
+    totalSeconds %= 60 * 60 * 24;
+
+    const hours = Math.floor(totalSeconds / (60 * 60));
+    totalSeconds %= 60 * 60;
+
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = Math.floor(totalSeconds % 60);
+
+    addPart(years, "year");
+    addPart(months, "month");
+    addPart(weeks, "week");
+    addPart(days, "day");
+    addPart(hours, "hour");
+    addPart(minutes, "minute");
+    addPart(seconds, "second");
+
+    return (isNegative ? "-" : "") + (parts.length > 0 ? parts.join(" ") : "0 seconds");
+  }
+
+  // Convert duration to a specific unit
   as(unit: TimeUnit): number {
     switch (unit) {
       case TimeUnit.Milliseconds: return this.milliseconds;
@@ -66,22 +107,5 @@ export class Duration {
     }
 
     return totalMs ? new Duration(totalMs) : null;
-  }
-
-  // ✅ Format duration (e.g., "3 hours, 15 minutes")
-  format(): string {
-    const totalSeconds = this.as(TimeUnit.Seconds);
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = Math.floor(totalSeconds % 60);
-
-    const parts = [];
-    if (days > 0) parts.push(`${days} day${days !== 1 ? "s" : ""}`);
-    if (hours > 0) parts.push(`${hours} hour${hours !== 1 ? "s" : ""}`);
-    if (minutes > 0) parts.push(`${minutes} minute${minutes !== 1 ? "s" : ""}`);
-    if (seconds > 0) parts.push(`${seconds} second${seconds !== 1 ? "s" : ""}`);
-
-    return parts.join(", ") || "0 seconds";
   }
 }

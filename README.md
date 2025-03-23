@@ -89,6 +89,30 @@ enum TimeUnit {
 }
 ```
 
+## UTC Inference Rule
+
+When performing operations between DateTime objects with different UTC settings, the result inherits the UTC setting from the left-hand side (LHS) of the operation. This ensures predictable behavior and avoids implicit timezone mismatches.
+
+For example:
+
+```typescript
+const a = DateTime.from("2024-03-19T12:00:00Z", true);  // UTC
+const b = DateTime.from("2024-03-01T00:00:00", false);  // Local
+const result = a.add(b);
+// result.isUTC === true ✅
+```
+
+This rule applies to all operations:
+- Addition (`add()`)
+- Subtraction (`subtract()`)
+- Duration calculations
+- Business day calculations
+
+The rule ensures that:
+1. The timezone context is preserved from the primary DateTime object
+2. Operations remain consistent and predictable
+3. Timezone mismatches are avoided
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.

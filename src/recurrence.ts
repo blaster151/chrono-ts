@@ -1,103 +1,234 @@
-import { DateTime, TimeUnit } from "./datetime";
-import { Interval } from "./interval";
+import { DateTime, TimeUnit, RelativeUnit } from './datetime';
 
+// Types for recurrence configuration
+export type RecurrenceFilter = (date: DateTime) => boolean;
+export type RecurrenceUnit = RelativeUnit;
+
+export interface RecurrenceOptions {
+  interval?: number;
+  unit?: RecurrenceUnit;
+  maxOccurrences?: number;
+  endDate?: DateTime | string;
+  filters?: RecurrenceFilter[];
+}
+
+// Main Recurrence class that handles the core functionality
 export class Recurrence {
-
   private startDate: DateTime;
-  private readonly interval: number;
-  private readonly unit: TimeUnit;
+  private interval: number;
+  private unit: RecurrenceUnit;
   private maxOccurrences?: number;
-  private currentDate: DateTime;
-  private stopDate?: DateTime;
-  private filterInterval?: Interval;
+  private endDate?: DateTime;
+  private filters: RecurrenceFilter[];
 
-  constructor(startDate: DateTime, interval: number, unit: TimeUnit, maxOccurrences?: number) {
+  constructor(startDate: DateTime, options: RecurrenceOptions = {}) {
     this.startDate = startDate;
+    this.interval = options.interval || 1;
+    this.unit = options.unit || RelativeUnit.Days;
+    this.maxOccurrences = options.maxOccurrences;
+    this.endDate = options.endDate instanceof DateTime ? options.endDate : 
+                  typeof options.endDate === 'string' ? DateTime.from(options.endDate) || undefined : undefined;
+    this.filters = options.filters || [];
+  }
+
+  // Basic recurrence methods
+  public every(interval: number, unit: RecurrenceUnit = RelativeUnit.Days): Recurrence {
     this.interval = interval;
     this.unit = unit;
+    return this;
+  }
+
+  public times(maxOccurrences: number): Recurrence {
     this.maxOccurrences = maxOccurrences;
-    this.currentDate = startDate;
-  }
-
-  starting(startDate: string | DateTime): Recurrence {
-    const parsedDate = typeof startDate === 'string' ? DateTime.parse(startDate) : startDate;
-    if (!parsedDate) {
-      throw new Error('Invalid start date');
-    }
-    this.startDate = parsedDate;
-    this.currentDate = parsedDate;
     return this;
   }
 
-  next(): DateTime | null {
-    if (this.maxOccurrences !== undefined && this.maxOccurrences <= 0) {
-      return null;
-    }
-
-    const result = this.currentDate;
-    this.currentDate = this.currentDate.add(this.interval, this.unit);
-
-    if (this.maxOccurrences !== undefined) {
-      this.maxOccurrences--;
-    }
-
-    return result;
-  }
-
-  hasNext(): boolean {
-    return this.maxOccurrences === undefined || this.maxOccurrences > 0;
-  }
-
-  reset(): void {
-    this.currentDate = this.startDate;
-    if (this.maxOccurrences !== undefined) {
-      this.maxOccurrences = this.maxOccurrences;
-    }
-  }
-
-  until(endDate: string | Date): this {
-    this.stopDate = DateTime.from(endDate);
+  public until(endDate: DateTime | string): Recurrence {
+    this.endDate = endDate instanceof DateTime ? endDate : 
+                  DateTime.from(endDate) || undefined;
     return this;
   }
 
-    // ✅ Limit recurrence to a specific interval
-    within(interval: Interval): this {
-        this.filterInterval = interval;
-        return this;
-    }
-
-  // ✅ Generate all occurrences immediately
-  get(): DateTime[] {
-    let currentDate = this.startDate;
-    let count = 0;
-    const occurrences: DateTime[] = [];
-
-    while (true) {
-      if (this.maxOccurrences !== undefined && count >= this.maxOccurrences) break;
-      if (this.stopDate && currentDate.getTime() > this.stopDate.getTime()) break;
-
-      occurrences.push(currentDate);
-      currentDate = currentDate.add(this.interval, this.unit);
-      count++;
-    }
-
-    return occurrences;
+  public filter(filter: RecurrenceFilter): Recurrence {
+    this.filters.push(filter);
+    return this;
   }
 
-  // ✅ Streaming recurrence via async iterators
-  async *asAsyncIterable(tickRate: number = 10, limit?: number) {
-    let currentDate = this.startDate;
+  /**
+   * Filter dates to only include weekdays (Monday through Friday)
+   */
+  public onWeekdays(): Recurrence {
+    return this.filter(date => {
+      const day = date.getDay();
+      return day >= 1 && day <= 5; // Monday (1) through Friday (5)
+    });
+  }
+
+  /**
+   * Filter dates to only include business days (Monday through Friday)
+   */
+  public onBusinessDays(): Recurrence {
+    return this.onWeekdays();
+  }
+
+  /**
+   * Filter dates to only include a specific weekday
+   */
+  public onWeekday(day: string | number): Recurrence {
+    const dayMap: { [key: string]: number } = {
+      sunday: 0,
+      monday: 1,
+      tuesday: 2,
+      wednesday: 3,
+      thursday: 4,
+      friday: 5,
+      saturday: 6
+    };
+
+    const targetDay = typeof day === "string" ? dayMap[day.toLowerCase()] : day;
+    if (targetDay === undefined || targetDay < 0 || targetDay > 6) {
+      throw new Error("Invalid weekday specified");
+    }
+
+    // Calculate days to add to reach the target weekday
+    const startDay = this.startDate.getDay();
+    const daysToAdd = (targetDay - startDay + 7) % 7;
+    const newStartDate = this.startDate.add(daysToAdd, RelativeUnit.Days);
+    const newRecurrence = new Recurrence(newStartDate, {
+      interval: this.interval,
+      unit: this.unit,
+      maxOccurrences: this.maxOccurrences,
+      endDate: this.endDate,
+      filters: [...this.filters]
+    });
+
+    return newRecurrence.filter(date => date.getDay() === targetDay);
+  }
+
+  /**
+   * Filter dates to only include the first day of each month
+   */
+  public onFirstOfMonth(): Recurrence {
+    return this.filter(date => {
+      const dateStr = date.format("YYYY-MM-DD");
+      const dayOfMonth = parseInt(dateStr.split("-")[2], 10);
+      return dayOfMonth === 1;
+    });
+  }
+
+  /**
+   * Filter dates to only include the last day of each month
+   */
+  public onLastOfMonth(): Recurrence {
+    return this.filter(date => {
+      const nextDay = date.add(1, RelativeUnit.Days);
+      const dateStr = date.format("YYYY-MM-DD");
+      const nextDateStr = nextDay.format("YYYY-MM-DD");
+      return nextDateStr.split("-")[2] === "01";
+    });
+  }
+
+  public onNthWeekdayOfMonth(n: number, weekday: string): Recurrence {
+    const dayMap: Record<string, number> = {
+      sunday: 0,
+      monday: 1,
+      tuesday: 2,
+      wednesday: 3,
+      thursday: 4,
+      friday: 5,
+      saturday: 6
+    };
+    const day = dayMap[weekday.toLowerCase()];
+    if (day === undefined) {
+      throw new Error(`Invalid weekday: ${weekday}`);
+    }
+    return this.filter(dt => {
+      const firstOfMonth = dt.startOf('month');
+      let count = 0;
+      let current = firstOfMonth;
+      
+      while (current.getMonth() === dt.getMonth()) {
+        if (current.getDay() === day) {
+          count++;
+          if (count === n && current.format('YYYY-MM-DD') === dt.format('YYYY-MM-DD')) {
+            return true;
+          }
+        }
+        current = current.add(1, RelativeUnit.Days);
+      }
+      return false;
+    });
+  }
+
+  /**
+   * Get all recurring dates that match the filters
+   */
+  public get(): DateTime[] {
+    const results: DateTime[] = [];
+    let current = this.startDate;
+
+    // Check if start date is valid
+    if (this.endDate && !current.isBefore(this.endDate)) {
+      return [];
+    }
+
+    // Check if start date meets filters
+    if (this.filters.every(filter => filter(current))) {
+      results.push(current);
+    }
+
+    while ((!this.maxOccurrences || results.length < this.maxOccurrences) && 
+           (!this.endDate || current.isBefore(this.endDate))) {
+      // Add interval and normalize to midnight in local timezone
+      const nextDate = current.add(this.interval, this.unit).startOf('day');
+      
+      // Skip if the date hasn't changed (due to timezone conversion)
+      if (nextDate.format('YYYY-MM-DD') === current.format('YYYY-MM-DD')) {
+        current = nextDate;
+        continue;
+      }
+      
+      current = nextDate;
+      
+      // Check if the current date meets all filters
+      if (this.filters.every(filter => filter(current))) {
+        results.push(current);
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * Stream recurring dates asynchronously
+   */
+  public async *asAsyncIterable(delayMs: number = 0, maxOccurrences?: number): AsyncGenerator<DateTime> {
+    let current = this.startDate;
     let count = 0;
 
-    while (true) {
-      if (this.maxOccurrences !== undefined && count >= this.maxOccurrences) return;
-      if (this.stopDate && currentDate.getTime() > this.stopDate.getTime()) return;
-      if (limit !== undefined && count >= limit) return;
+    // Check if start date is valid
+    if (this.endDate && !current.isBefore(this.endDate)) {
+      return;
+    }
 
-      yield currentDate;
-      await new Promise((resolve) => setTimeout(resolve, tickRate));
-      currentDate = currentDate.add(this.interval, this.unit);
+    // Check if start date meets filters
+    if (this.filters.every(filter => filter(current))) {
+      yield current;
       count++;
+    }
+
+    while ((!maxOccurrences || count < maxOccurrences) && 
+           (!this.endDate || current.isBefore(this.endDate))) {
+      if (delayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
+      
+      current = current.add(this.interval, this.unit);
+      
+      if (this.filters.every(filter => filter(current))) {
+        yield current;
+        count++;
+      }
     }
   }
 }
