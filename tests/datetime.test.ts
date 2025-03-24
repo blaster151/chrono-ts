@@ -42,14 +42,14 @@ describe("DateTime Core Functionality", () => {
   test("should add time correctly", () => {
     const dt = DateTime.from("2025-03-19T14:00:00Z");
     expect(dt).not.toBeNull();
-    const result = dt!.add(1, RelativeUnit.Days);
+    const result = dt!.add(1, TimeUnit.Days);
     expect(result.format("YYYY-MM-DD")).toBe("2025-03-20");
   });
 
   test("should subtract time correctly", () => {
     const dt = DateTime.from("2025-03-19T14:00:00Z");
     expect(dt).not.toBeNull();
-    const result = dt!.subtract(2, RelativeUnit.Hours);
+    const result = dt!.subtract(2, TimeUnit.Hours);
     expect(result.format("HH:mm:ss")).toBe("12:00:00");
   });
 
@@ -58,7 +58,7 @@ describe("DateTime Core Functionality", () => {
     const dt2 = DateTime.from("2025-03-18T14:00:00Z");
     expect(dt1).not.toBeNull();
     expect(dt2).not.toBeNull();
-    expect(dt1!.diff(dt2!, RelativeUnit.Days)).toBe(1);
+    expect(dt1!.diff(dt2!, TimeUnit.Days)).toBe(1);
   });
 
   test("should parse relative dates correctly", () => {
@@ -368,9 +368,9 @@ describe('DateTime', () => {
       const dt = DateTime.from('2024-03-19T12:00:00Z');
       expect(dt).not.toBeNull();
       
-      const nextDay = dt!.add(1, RelativeUnit.Days);
-      const nextHour = dt!.add(2, RelativeUnit.Hours);
-      const nextMinute = dt!.add(30, RelativeUnit.Minutes);
+      const nextDay = dt!.add(1, TimeUnit.Days);
+      const nextHour = dt!.add(2, TimeUnit.Hours);
+      const nextMinute = dt!.add(30, TimeUnit.Minutes);
       
       expect(nextDay.format('YYYY-MM-DD')).toBe('2024-03-20');
       expect(nextHour.format('HH:mm')).toBe('14:00');

@@ -1,62 +1,119 @@
 import { TimeUnit } from './types';
 
 export class Duration {
-  private readonly milliseconds: number;
+  private milliseconds: number;
 
   private constructor(milliseconds: number) {
     this.milliseconds = milliseconds;
   }
 
   static from(value: number, unit: TimeUnit): Duration {
+    let ms = value;
     switch (unit) {
-      case TimeUnit.Milliseconds: return new Duration(value);
-      case TimeUnit.Seconds: return new Duration(value * 1000);
-      case TimeUnit.Minutes: return new Duration(value * 1000 * 60);
-      case TimeUnit.Hours: return new Duration(value * 1000 * 60 * 60);
-      case TimeUnit.Days: return new Duration(value * 1000 * 60 * 60 * 24);
-      case TimeUnit.Weeks: return new Duration(value * 1000 * 60 * 60 * 24 * 7);
-      case TimeUnit.Months: return new Duration(value * 1000 * 60 * 60 * 24 * 30.44); // Approximate
-      case TimeUnit.Years: return new Duration(value * 1000 * 60 * 60 * 24 * 365.25);
+      case TimeUnit.Years:
+        // Use 365.2425 days per year (Gregorian calendar average)
+        ms *= 365.2425 * 24 * 60 * 60 * 1000;
+        break;
+      case TimeUnit.Months:
+        // Use average of 30.436875 days per month (365.2425/12)
+        ms *= 30.436875 * 24 * 60 * 60 * 1000;
+        break;
+      case TimeUnit.Weeks:
+        ms *= 7 * 24 * 60 * 60 * 1000;
+        break;
+      case TimeUnit.Days:
+        ms *= 24 * 60 * 60 * 1000;
+        break;
+      case TimeUnit.Hours:
+        ms *= 60 * 60 * 1000;
+        break;
+      case TimeUnit.Minutes:
+        ms *= 60 * 1000;
+        break;
+      case TimeUnit.Seconds:
+        ms *= 1000;
+        break;
+      case TimeUnit.Milliseconds:
+        // Already in milliseconds
+        break;
+      default:
+        throw new Error(`Invalid time unit: ${unit}`);
     }
+    return new Duration(ms);
   }
 
-  // Format duration for human-readable output
   format(): string {
-    let totalSeconds = Math.abs(this.as(TimeUnit.Seconds)); // Ensure positive for breakdown
-    const isNegative = this.milliseconds < 0;
+    const absMs = Math.abs(this.milliseconds);
+    const sign = this.milliseconds < 0 ? '-' : '';
 
-    const parts: string[] = [];
-    const addPart = (value: number, unit: string) => {
-      if (value > 0) parts.push(`${value} ${unit}${value !== 1 ? "s" : ""}`);
-    };
+    if (absMs < 1000) {
+      return `${sign}${absMs} milliseconds`;
+    }
 
-    const years = Math.floor(totalSeconds / (60 * 60 * 24 * 365.25));
-    totalSeconds %= 60 * 60 * 24 * 365.25;
+    const seconds = Math.floor(absMs / 1000);
+    if (seconds < 60) {
+      return `${sign}${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+    }
 
-    const months = Math.floor(totalSeconds / (60 * 60 * 24 * 30.44));
-    totalSeconds %= 60 * 60 * 24 * 30.44;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) {
+      return `${sign}${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    }
 
-    const weeks = Math.floor(totalSeconds / (60 * 60 * 24 * 7));
-    totalSeconds %= 60 * 60 * 24 * 7;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) {
+      return `${sign}${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    }
 
-    const days = Math.floor(totalSeconds / (60 * 60 * 24));
-    totalSeconds %= 60 * 60 * 24;
+    const days = Math.floor(hours / 24);
+    if (days < 7) {
+      return `${sign}${days} ${days === 1 ? 'day' : 'days'}`;
+    }
 
-    const hours = Math.floor(totalSeconds / (60 * 60));
-    totalSeconds %= 60 * 60;
+    const weeks = Math.floor(days / 7);
+    if (weeks < 4) {
+      return `${sign}${weeks} ${weeks === 1 ? 'week' : 'weeks'}`;
+    }
 
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = Math.floor(totalSeconds % 60);
+    const months = Math.floor(days / 30.436875); // Using Gregorian average
+    if (months < 12) {
+      return `${sign}${months} ${months === 1 ? 'month' : 'months'}`;
+    }
 
-    addPart(years, "year");
-    addPart(months, "month");
-    addPart(weeks, "week");
-    addPart(days, "day");
-    addPart(hours, "hour");
-    addPart(minutes, "minute");
-    addPart(seconds, "second");
+    const years = Math.floor(days / 365.2425); // Using Gregorian average
+    return `${sign}${years} ${years === 1 ? 'year' : 'years'}`;
+  }
 
-    return (isNegative ? "-" : "") + (parts.length > 0 ? parts.join(" ") : "0 seconds");
+  getMilliseconds(): number {
+    return this.milliseconds;
+  }
+
+  getSeconds(): number {
+    return Math.floor(this.as(TimeUnit.Seconds));
+  }
+
+  getMinutes(): number {
+    return Math.floor(this.as(TimeUnit.Minutes));
+  }
+
+  getHours(): number {
+    return Math.floor(this.as(TimeUnit.Hours));
+  }
+
+  getDays(): number {
+    return Math.floor(this.as(TimeUnit.Days));
+  }
+
+  getWeeks(): number {
+    return Math.floor(this.as(TimeUnit.Weeks));
+  }
+
+  getMonths(): number {
+    return Math.floor(this.as(TimeUnit.Months));
+  }
+
+  getYears(): number {
+    return Math.floor(this.as(TimeUnit.Years));
   }
 
   // Convert duration to a specific unit
