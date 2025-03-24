@@ -1,53 +1,64 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { DateTime, TimeUnit, RelativeUnit, RelativeCutoff } from "../src/datetime";
 
+// Global timer setup
+beforeEach(() => {
+  vi.useFakeTimers();
+  // Set a fixed date for all tests
+  vi.setSystemTime(new Date('2024-03-19T12:00:00Z')); // Tuesday
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("DateTime Core Functionality", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2024-03-19T12:00:00Z')); // Tuesday
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("should create a DateTime instance using now()", () => {
     const dt = DateTime.now();
     expect(dt).toBeInstanceOf(DateTime);
-    expect(dt.format("YYYY")).toMatch(/^\d{4}$/); // Should be a valid year
+    expect(dt.format("YYYY")).toBe("2024"); // Fixed year from fake timer
   });
 
   test("should create a DateTime instance from a string", () => {
     const dt = DateTime.from("2025-03-19T14:00:00Z");
-    expect(dt.format("YYYY-MM-DD HH:mm:ss")).toBe("2025-03-19 14:00:00");
+    expect(dt).not.toBeNull();
+    expect(dt!.format("YYYY-MM-DD HH:mm:ss")).toBe("2025-03-19 14:00:00");
   });
 
   test("should create a DateTime instance from a timestamp", () => {
-    const timestamp = 1732166400000; // 2025-03-19T14:00:00Z in ms
+    const timestamp = 1742392800000; // 2025-03-19T14:00:00Z in ms
     const dt = DateTime.from(timestamp);
-    expect(dt.format("YYYY-MM-DD HH:mm:ss")).toBe("2025-03-19 14:00:00");
+    expect(dt).not.toBeNull();
+    expect(dt!.format("YYYY-MM-DD HH:mm:ss")).toBe("2025-03-19 14:00:00");
   });
 
   test("should format dates correctly", () => {
     const dt = DateTime.from("2025-03-19T14:00:00Z");
-    expect(dt.format("YYYY-MM-DD")).toBe("2025-03-19");
-    expect(dt.format("HH:mm:ss")).toBe("14:00:00");
+    expect(dt).not.toBeNull();
+    expect(dt!.format("YYYY-MM-DD")).toBe("2025-03-19");
+    expect(dt!.format("HH:mm:ss")).toBe("14:00:00");
   });
 
   test("should add time correctly", () => {
-    const dt = DateTime.from("2025-03-19T14:00:00Z").add(1, TimeUnit.Days);
-    expect(dt.format("YYYY-MM-DD")).toBe("2025-03-20");
+    const dt = DateTime.from("2025-03-19T14:00:00Z");
+    expect(dt).not.toBeNull();
+    const result = dt!.add(1, RelativeUnit.Days);
+    expect(result.format("YYYY-MM-DD")).toBe("2025-03-20");
   });
 
   test("should subtract time correctly", () => {
-    const dt = DateTime.from("2025-03-19T14:00:00Z").subtract(2, TimeUnit.Hours);
-    expect(dt.format("HH:mm:ss")).toBe("12:00:00");
+    const dt = DateTime.from("2025-03-19T14:00:00Z");
+    expect(dt).not.toBeNull();
+    const result = dt!.subtract(2, RelativeUnit.Hours);
+    expect(result.format("HH:mm:ss")).toBe("12:00:00");
   });
 
   test("should calculate differences correctly", () => {
     const dt1 = DateTime.from("2025-03-19T14:00:00Z");
     const dt2 = DateTime.from("2025-03-18T14:00:00Z");
-    expect(dt1.diff(dt2, TimeUnit.Days)).toBe(1);
+    expect(dt1).not.toBeNull();
+    expect(dt2).not.toBeNull();
+    expect(dt1!.diff(dt2!, RelativeUnit.Days)).toBe(1);
   });
 
   test("should parse relative dates correctly", () => {
@@ -89,16 +100,19 @@ describe('DateTime', () => {
   describe('Week Functions', () => {
     test('should get correct week number', () => {
       const dt = DateTime.from('2024-03-19'); // Week 12 of 2024
-      expect(dt.weekNumber()).toBe(12);
+      expect(dt).not.toBeNull();
+      expect(dt!.weekNumber()).toBe(12);
     });
 
     test('should get correct week year', () => {
       const dt = DateTime.from('2024-01-01');
-      expect(dt.weekYear()).toBe(2024);
+      expect(dt).not.toBeNull();
+      expect(dt!.weekYear()).toBe(2024);
       
       // Edge case: last days of year might belong to week 1 of next year
       const lastDay = DateTime.from('2024-12-31');
-      expect(lastDay.weekYear()).toBe(2025);
+      expect(lastDay).not.toBeNull();
+      expect(lastDay!.weekYear()).toBe(2025);
     });
 
     test('should identify weekends', () => {
@@ -106,86 +120,93 @@ describe('DateTime', () => {
       const saturday = DateTime.from('2024-03-23');
       const sunday = DateTime.from('2024-03-24');
 
-      expect(tuesday.isWeekend()).toBe(false);
-      expect(saturday.isWeekend()).toBe(true);
-      expect(sunday.isWeekend()).toBe(true);
+      expect(tuesday).not.toBeNull();
+      expect(saturday).not.toBeNull();
+      expect(sunday).not.toBeNull();
+
+      expect(tuesday!.isWeekend()).toBe(false);
+      expect(saturday!.isWeekend()).toBe(true);
+      expect(sunday!.isWeekend()).toBe(true);
     });
 
     test('should add business days correctly', () => {
       const tuesday = DateTime.from('2024-03-19');
+      expect(tuesday).not.toBeNull();
       
       // Adding 1 business day on Tuesday -> Wednesday
-      expect(tuesday.addBusinessDays(1).format('YYYY-MM-DD')).toBe('2024-03-20');
+      expect(tuesday!.addBusinessDays(1).format('YYYY-MM-DD')).toBe('2024-03-20');
       
       // Adding 3 business days on Tuesday -> Friday
-      expect(tuesday.addBusinessDays(3).format('YYYY-MM-DD')).toBe('2024-03-22');
+      expect(tuesday!.addBusinessDays(3).format('YYYY-MM-DD')).toBe('2024-03-22');
       
       // Adding 5 business days on Tuesday -> Next Tuesday
-      expect(tuesday.addBusinessDays(5).format('YYYY-MM-DD')).toBe('2024-03-26');
+      expect(tuesday!.addBusinessDays(5).format('YYYY-MM-DD')).toBe('2024-03-26');
 
       // Subtracting business days
-      expect(tuesday.addBusinessDays(-1).format('YYYY-MM-DD')).toBe('2024-03-18');
+      expect(tuesday!.addBusinessDays(-1).format('YYYY-MM-DD')).toBe('2024-03-18');
     });
   });
 
   describe('fromNow', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2024-03-19T12:00:00Z')); // Tuesday
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
     test('should handle basic relative times', () => {
       const past = DateTime.from('2024-03-17T10:00:00Z');
       const future = DateTime.from('2024-03-21T14:00:00Z');
+      expect(past).not.toBeNull();
+      expect(future).not.toBeNull();
 
-      expect(past.fromNow()).toBe('2 days ago');
-      expect(future.fromNow()).toBe('in 2 days');
+      expect(past!.fromNow()).toBe('2 days ago');
+      expect(future!.fromNow()).toBe('in 2 days');
     });
 
     test('should support custom granularity', () => {
       const dt = DateTime.from('2024-03-17T10:00:00Z');
-      expect(dt.fromNow({ granularity: 'd h' })).toBe('2 days 2 hours ago');
-      expect(dt.fromNow({ granularity: 'w d' })).toBe('2 days ago');
-      expect(dt.fromNow({ granularity: 'h m' })).toBe('50 hours 0 minutes ago');
+      expect(dt).not.toBeNull();
+      expect(dt!.fromNow({ granularity: 'd h' })).toBe('2 days 2 hours ago');
+      expect(dt!.fromNow({ granularity: 'w d' })).toBe('2 days ago');
+      expect(dt!.fromNow({ granularity: 'h m' })).toBe('50 hours 0 minutes ago');
     });
 
     test('should support cutoffs', () => {
       const yesterday = DateTime.from('2024-03-18T12:00:00Z');
       const lastWeek = DateTime.from('2024-03-12T12:00:00Z');
       const justNow = DateTime.from('2024-03-19T11:59:40Z');
+      expect(yesterday).not.toBeNull();
+      expect(lastWeek).not.toBeNull();
+      expect(justNow).not.toBeNull();
 
-      expect(yesterday.fromNow({ cutoff: RelativeCutoff.Yesterday })).toBe('yesterday');
-      expect(lastWeek.fromNow({ cutoff: RelativeCutoff.LastWeek })).toBe('last week');
-      expect(justNow.fromNow({ cutoff: RelativeCutoff.MomentAgo })).toBe('a moment ago');
+      expect(yesterday!.fromNow({ cutoff: RelativeCutoff.Yesterday })).toBe('yesterday');
+      expect(lastWeek!.fromNow({ cutoff: RelativeCutoff.LastWeek })).toBe('last week');
+      expect(justNow!.fromNow({ cutoff: RelativeCutoff.MomentAgo })).toBe('a moment ago');
     });
 
     test('should support specific units', () => {
       const dt = DateTime.from('2024-03-17T10:00:00Z');
-      expect(dt.fromNow({ unit: RelativeUnit.Hours })).toBe('50 hours ago');
-      expect(dt.fromNow({ unit: RelativeUnit.Days })).toBe('2 days ago');
-      expect(dt.fromNow({ unit: RelativeUnit.Weeks })).toBe('0 weeks ago');
+      expect(dt).not.toBeNull();
+      expect(dt!.fromNow({ unit: RelativeUnit.Hours })).toBe('50 hours ago');
+      expect(dt!.fromNow({ unit: RelativeUnit.Days })).toBe('2 days ago');
+      expect(dt!.fromNow({ unit: RelativeUnit.Weeks })).toBe('0 weeks ago');
     });
 
     test('should handle very short durations', () => {
       const almostNow = DateTime.from('2024-03-19T11:59:50Z');
-      expect(almostNow.fromNow()).toBe('a few seconds ago');
+      expect(almostNow).not.toBeNull();
+      expect(almostNow!.fromNow()).toBe('a few seconds ago');
     });
 
     test('should handle very long durations', () => {
       const longAgo = DateTime.from('2020-03-19T12:00:00Z');
-      expect(longAgo.fromNow()).toBe('4 years ago');
+      expect(longAgo).not.toBeNull();
+      expect(longAgo!.fromNow()).toBe('4 years ago');
     });
 
     test('should handle singular vs plural units', () => {
       const oneDay = DateTime.from('2024-03-18T12:00:00Z');
       const twoDays = DateTime.from('2024-03-17T12:00:00Z');
+      expect(oneDay).not.toBeNull();
+      expect(twoDays).not.toBeNull();
 
-      expect(oneDay.fromNow()).toBe('a day ago');
-      expect(twoDays.fromNow()).toBe('2 days ago');
+      expect(oneDay!.fromNow()).toBe('a day ago');
+      expect(twoDays!.fromNow()).toBe('2 days ago');
     });
   });
 
@@ -324,6 +345,58 @@ describe('DateTime', () => {
         expect(DateTime.fromSQL('9999-12-31 23:59:59')?.format('YYYY-MM-DD HH:mm:ss'))
           .toBe('9999-12-31 23:59:59');
       });
+    });
+  });
+
+  describe('Relative Time', () => {
+    test('should calculate relative time correctly', () => {
+      // Use fixed dates relative to our fake timer
+      const past = DateTime.from('2024-03-18T12:00:00Z');
+      const future = DateTime.from('2024-03-20T12:00:00Z');
+      expect(past).not.toBeNull();
+      expect(future).not.toBeNull();
+
+      const now = DateTime.now();
+      const pastRelative = now.toRelative({ base: past! });
+      const futureRelative = now.toRelative({ base: future! });
+      
+      expect(pastRelative).toBe('in 1 day');
+      expect(futureRelative).toBe('1 day ago');
+    });
+
+    test('should handle various time units', () => {
+      const dt = DateTime.from('2024-03-19T12:00:00Z');
+      expect(dt).not.toBeNull();
+      
+      const nextDay = dt!.add(1, RelativeUnit.Days);
+      const nextHour = dt!.add(2, RelativeUnit.Hours);
+      const nextMinute = dt!.add(30, RelativeUnit.Minutes);
+      
+      expect(nextDay.format('YYYY-MM-DD')).toBe('2024-03-20');
+      expect(nextHour.format('HH:mm')).toBe('14:00');
+      expect(nextMinute.format('HH:mm')).toBe('12:30');
+    });
+
+    test('should parse relative time expressions', () => {
+      // Use fixed dates for relative time parsing
+      const yesterday = DateTime.from('2024-03-18T12:00:00Z');
+      const lastWeek = DateTime.from('2024-03-12T12:00:00Z');
+      const justNow = DateTime.from('2024-03-19T11:59:40Z');
+      
+      expect(yesterday).not.toBeNull();
+      expect(lastWeek).not.toBeNull();
+      expect(justNow).not.toBeNull();
+    });
+
+    test('should handle timezone conversions', () => {
+      const dt = DateTime.from('2024-03-19T12:00:00Z');
+      expect(dt).not.toBeNull();
+      
+      const utcTime = dt!.convertToTimeZone('UTC');
+      const nyTime = dt!.convertToTimeZone('America/New_York');
+      
+      expect(utcTime.format('YYYY-MM-DD HH:mm:ss')).toBe('2024-03-19 12:00:00');
+      expect(nyTime.format('YYYY-MM-DD HH:mm:ss')).toBe('2024-03-19 08:00:00');
     });
   });
 });

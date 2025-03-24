@@ -12,89 +12,33 @@ const WEEKDAY_NAMES = [
 
 type DateComponent = 'FullYear' | 'Month' | 'Date' | 'Day' | 'Hours' | 'Minutes' | 'Seconds' | 'Milliseconds';
 
-export function formatDate(date: Date, pattern: string, isUTC: boolean = false): string {
+export function formatDate(date: Date | null, pattern: string, isUTC: boolean = false): string {
+  if (!date || !pattern) {
+    return '';
+  }
+
+  // For UTC dates, use UTC getters
+  // For non-UTC dates, use local getters
+  const getters = {
+    YYYY: isUTC ? date.getUTCFullYear() : date.getFullYear(),
+    MM: (isUTC ? date.getUTCMonth() : date.getMonth()) + 1,
+    DD: isUTC ? date.getUTCDate() : date.getDate(),
+    HH: isUTC ? date.getUTCHours() : date.getHours(),
+    mm: isUTC ? date.getUTCMinutes() : date.getMinutes(),
+    ss: isUTC ? date.getUTCSeconds() : date.getSeconds(),
+    SSS: isUTC ? date.getUTCMilliseconds() : date.getMilliseconds(),
+  };
+
   console.log('[formatDate] Input date:', date.toISOString());
   console.log('[formatDate] Pattern:', pattern);
   console.log('[formatDate] Is UTC:', isUTC);
   console.log('[formatDate] Local hours:', date.getHours());
   console.log('[formatDate] UTC hours:', date.getUTCHours());
 
-  if (!date || !pattern) return '';
-
-  // For non-UTC dates, we need to handle the timezone offset
-  if (!isUTC) {
-    // Create a new date adjusted for the timezone
-    const offset = date.getTimezoneOffset();
-    date = new Date(date.getTime() + offset * 60000);
-  }
-
-  // For UTC dates, we don't need to adjust the time since we're using UTC getters
-  const getters: Record<DateComponent, number> = {
-    FullYear: isUTC ? date.getUTCFullYear() : date.getFullYear(),
-    Month: isUTC ? date.getUTCMonth() : date.getMonth(),
-    Date: isUTC ? date.getUTCDate() : date.getDate(),
-    Day: isUTC ? date.getUTCDay() : date.getDay(),
-    Hours: isUTC ? date.getUTCHours() : date.getHours(),
-    Minutes: isUTC ? date.getUTCMinutes() : date.getMinutes(),
-    Seconds: isUTC ? date.getUTCSeconds() : date.getSeconds(),
-    Milliseconds: isUTC ? date.getUTCMilliseconds() : date.getMilliseconds()
-  };
-
-  const getComponent = (method: DateComponent): number => getters[method];
-
-  const tokens: { [key: string]: () => string } = {
-    // Year tokens
-    YYYY: () => getComponent('FullYear').toString().padStart(4, '0'),
-    YY: () => getComponent('FullYear').toString().slice(-2),
-    Y: () => getComponent('FullYear').toString(),
-    
-    // Month tokens
-    MMMM: () => MONTH_NAMES[getComponent('Month')],
-    MMM: () => MONTH_NAMES[getComponent('Month')].slice(0, 3),
-    MM: () => (getComponent('Month') + 1).toString().padStart(2, '0'),
-    M: () => (getComponent('Month') + 1).toString(),
-    
-    // Day tokens
-    DDDD: () => WEEKDAY_NAMES[getComponent('Day')],
-    DDD: () => WEEKDAY_NAMES[getComponent('Day')].slice(0, 3),
-    DD: () => getComponent('Date').toString().padStart(2, '0'),
-    D: () => getComponent('Date').toString(),
-    Do: () => getComponent('Date') + getOrdinalSuffix(getComponent('Date')),
-    
-    // Hour tokens
-    HH: () => getComponent('Hours').toString().padStart(2, '0'),
-    H: () => getComponent('Hours').toString(),
-    hh: () => (getComponent('Hours') % 12 || 12).toString().padStart(2, '0'),
-    h: () => (getComponent('Hours') % 12 || 12).toString(),
-    A: () => getComponent('Hours') < 12 ? 'AM' : 'PM',
-    a: () => getComponent('Hours') < 12 ? 'am' : 'pm',
-    
-    // Minute tokens
-    mm: () => getComponent('Minutes').toString().padStart(2, '0'),
-    m: () => getComponent('Minutes').toString(),
-    
-    // Second tokens
-    ss: () => getComponent('Seconds').toString().padStart(2, '0'),
-    s: () => getComponent('Seconds').toString(),
-    
-    // Millisecond tokens
-    SSS: () => getComponent('Milliseconds').toString().padStart(3, '0'),
-    S: () => getComponent('Milliseconds').toString(),
-    
-    // Timezone tokens
-    Z: () => getTimeZoneOffset(date).toString(),
-    z: () => Intl.DateTimeFormat().resolvedOptions().timeZone
-  };
-
-  let result = pattern;
-
-  // Replace tokens with actual values
-  for (const [token, getter] of Object.entries(tokens)) {
-    result = result.replace(new RegExp(token, 'g'), getter());
-  }
-
-  console.log('[formatDate] Result:', result);
-  return result;
+  return pattern.replace(/YYYY|MM|DD|HH|mm|ss|SSS/g, (match) => {
+    const value = getters[match as keyof typeof getters];
+    return match === 'SSS' ? String(value).padStart(3, '0') : String(value).padStart(2, '0');
+  });
 }
 
 export function getOrdinalSuffix(n: number): string {

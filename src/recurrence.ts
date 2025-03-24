@@ -1,4 +1,5 @@
 import { DateTime, TimeUnit, RelativeUnit } from './datetime';
+import { Frequency, WeekDay } from './types';
 
 // Types for recurrence configuration
 export type RecurrenceFilter = (date: DateTime) => boolean;
@@ -164,13 +165,13 @@ export class Recurrence {
    * Get all recurring dates that match the filters
    */
   public get(): DateTime[] {
-    const results: DateTime[] = [];
-    let current = this.startDate;
-
-    // Check if start date is valid
-    if (this.endDate && !current.isBefore(this.endDate)) {
+    // Early return if end date is before start date
+    if (this.endDate && this.startDate.isAfter(this.endDate)) {
       return [];
     }
+
+    const results: DateTime[] = [];
+    let current = this.startDate;
 
     // Check if start date meets filters
     if (this.filters.every(filter => filter(current))) {
@@ -231,4 +232,44 @@ export class Recurrence {
       }
     }
   }
+}
+
+export function getOccurrences(
+  start: DateTime,
+  end: DateTime,
+  frequency: Frequency,
+  interval: number = 1,
+  weekStart: WeekDay = WeekDay.Monday
+): DateTime[] {
+  // Early return if end date is before start date
+  if (end.isBefore(start)) {
+    return [];
+  }
+
+  const occurrences: DateTime[] = [];
+  let current = start;
+
+  while (current.isBefore(end)) {
+    occurrences.push(current);
+    
+    // Add interval based on frequency
+    switch (frequency) {
+      case Frequency.Daily:
+        current = current.add(interval, RelativeUnit.Days);
+        break;
+      case Frequency.Weekly:
+        current = current.add(interval * 7, RelativeUnit.Days);
+        break;
+      case Frequency.Monthly:
+        current = current.add(interval, RelativeUnit.Months);
+        break;
+      case Frequency.Yearly:
+        current = current.add(interval, RelativeUnit.Years);
+        break;
+      default:
+        throw new Error(`Unsupported frequency: ${frequency}`);
+    }
+  }
+
+  return occurrences;
 }

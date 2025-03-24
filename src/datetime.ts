@@ -1,9 +1,9 @@
 import { Recurrence, RecurrenceOptions } from "./recurrence";
 import { Duration } from './duration';
-import { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions } from './types';
+import { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
 import { formatDate, formatToLocaleString } from './formatting';
 import { parseFromSQL, parseFlexible, parseISO, parseRFC2822, lastSuccessfulSQLFormat } from './parsing';
-import { createInTimeZone, convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
+import { convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
 
 // Re-export types and variables for backward compatibility
 export { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions } from './types';
@@ -34,9 +34,121 @@ function getUnitLabel(unit: RelativeTimeUnit, value: number): string {
   return value === 1 ? labels[unit][0] : labels[unit][1];
 }
 
+interface SQLFormat {
+  type: 'standard' | 'oracle' | 'iso' | 'compact';
+  pattern: RegExp;
+  converter: (match: RegExpMatchArray) => Date;
+}
+
 export class DateTime {
   private readonly date: Date;
   private readonly isUTC: boolean;
+
+  private static lastSuccessfulSQLFormat: SQLFormat | undefined;
+  private static sqlFormats: SQLFormat[] = [
+    {
+      type: 'standard' as const,
+      pattern: /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:\s*([+-]\d{2}:?\d{2})|Z)?$/,
+      converter: (match: RegExpMatchArray) => {
+        const ms = match[7] ? parseInt(match[7].slice(0, 3).padEnd(3, '0')) : 0;
+        const hasTimezone = match[8] !== undefined;
+        
+        if (hasTimezone) {
+          const date = new Date(Date.UTC(
+            parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
+            parseInt(match[4]), parseInt(match[5]), parseInt(match[6]), ms
+          ));
+          
+          if (match[8]) {
+            const offset = match[8].replace(':', '');
+            const hours = parseInt(offset.slice(0, 2));
+            const minutes = parseInt(offset.slice(2));
+            const totalOffset = (hours * 60 + minutes) * (offset.startsWith('+') ? 1 : -1);
+            date.setUTCMinutes(date.getUTCMinutes() - totalOffset);
+          }
+          
+          return date;
+        } else {
+          // For dates without timezone, treat as local time
+          return new Date(
+            parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
+            parseInt(match[4]), parseInt(match[5]), parseInt(match[6]), ms
+          );
+        }
+      }
+    },
+    {
+      type: 'standard' as const,
+      pattern: /^(\d{4})-(\d{2})-(\d{2})$/,
+      converter: (match: RegExpMatchArray) => {
+        // For dates without time, treat as local time at midnight
+        return new Date(
+          parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3])
+        );
+      }
+    },
+    {
+      type: 'iso' as const,
+      pattern: /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?Z$/,
+      converter: (match: RegExpMatchArray) => {
+        const ms = match[7] ? parseInt(match[7].slice(0, 3).padEnd(3, '0')) : 0;
+        return new Date(Date.UTC(
+          parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
+          parseInt(match[4]), parseInt(match[5]), parseInt(match[6]), ms
+        ));
+      }
+    },
+    {
+      type: 'compact' as const,
+      pattern: /^(\d{4})(\d{2})(\d{2})(?:\s+|)(\d{2})(\d{2})(\d{2})$/,
+      converter: (match: RegExpMatchArray) => {
+        // For compact format, treat as local time
+        return new Date(
+          parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
+          parseInt(match[4]), parseInt(match[5]), parseInt(match[6])
+        );
+      }
+    },
+    {
+      type: 'oracle' as const,
+      pattern: /^(\d{2})-([A-Za-z]{3})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2}) (AM|PM)$/i,
+      converter: (match: RegExpMatchArray) => {
+        const months = { 
+          JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, 
+          JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 
+        };
+        const year = parseInt(match[3]) + (parseInt(match[3]) < 50 ? 2000 : 1900);
+        let hour = parseInt(match[4]);
+        if (match[7].toUpperCase() === 'PM' && hour !== 12) hour += 12;
+        if (match[7].toUpperCase() === 'AM' && hour === 12) hour = 0;
+        // For Oracle format, treat as local time
+        return new Date(
+          year,
+          months[match[2].toUpperCase() as keyof typeof months],
+          parseInt(match[1]),
+          hour,
+          parseInt(match[5]),
+          parseInt(match[6])
+        );
+      }
+    }
+  ];
+
+  private static parseWithFormat(input: string, format: SQLFormat): DateTime | null {
+    const match = input.match(format.pattern);
+    if (!match) return null;
+    try {
+      const date = format.converter(match);
+      if (isNaN(date.getTime())) {
+        return null;
+      }
+      // Check if the input string indicates UTC
+      const isUTC = input.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(input);
+      return new DateTime(date, isUTC);
+    } catch (e) {
+      return null;
+    }
+  }
 
   private constructor(date: Date, isUTC: boolean = false) {
     this.date = new Date(date.getTime()); // Ensuring immutability
@@ -50,35 +162,46 @@ export class DateTime {
 
   // ✅ Initialize DateTime in a specific time zone
   static inZone(timeZone: string): DateTime {
-    return createInTimeZone(timeZone);
+    const date = new Date();
+    const convertedDate = convertToTimeZone(date, timeZone);
+    return new DateTime(convertedDate, false);
   }
 
   // ✅ Create a DateTime instance from a date string, timestamp, or Date object
-  static from(input: string | number | Date | null, isUTC: boolean = false): DateTime | null {
-    if (!input) {
-      return null;
-    }
-
-    let date: Date;
+  static from(input: string | number | Date): DateTime | undefined {
     try {
+      let date: Date;
+      let isUTC = false;
+
       if (typeof input === 'number') {
+        // For timestamps, create a new Date directly and treat as UTC
         date = new Date(input);
+        isUTC = true;
       } else if (input instanceof Date) {
-        date = new Date(input);
+        date = new Date(input.getTime());
       } else {
-        // If the input is a date without time (YYYY-MM-DD), set it to local midnight
+        // Check if the string indicates UTC
+        isUTC = input.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(input);
+        
+        // If the string is just a date without time, treat it as UTC
         if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
-          const [year, month, day] = input.split('-').map(Number);
-          date = new Date(year, month - 1, day);
-          date.setHours(0, 0, 0, 0);
-        } else {
-          date = new Date(input);
+          isUTC = true;
+        }
+        
+        // Try parsing as ISO string first
+        date = new Date(input);
+        if (isNaN(date.getTime())) {
+          // If ISO parsing fails, try SQL parsing
+          const sqlDate = this.fromSQL(input);
+          if (!sqlDate) return undefined;
+          date = sqlDate.date;
+          isUTC = sqlDate.isUTC;
         }
       }
 
-      return isNaN(date.getTime()) ? null : new DateTime(date, isUTC);
+      return new DateTime(date, isUTC);
     } catch (e) {
-      return null;
+      return undefined;
     }
   }
 
@@ -86,7 +209,31 @@ export class DateTime {
   static parse = parseFlexible;
   static parseISO = parseISO;
   static parseRFC2822 = parseRFC2822;
-  static fromSQL = parseFromSQL;
+  static fromSQL(input: string): DateTime | null {
+    if (!input) {
+      return null;
+    }
+
+    // Try using the cached format first
+    if (this.lastSuccessfulSQLFormat) {
+      const result = this.parseWithFormat(input, this.lastSuccessfulSQLFormat);
+      if (result) {
+        return result;
+      }
+    }
+
+    // Try each format in sequence
+    for (const format of this.sqlFormats) {
+      const result = this.parseWithFormat(input, format);
+      if (result) {
+        this.lastSuccessfulSQLFormat = format;
+        return result;
+      }
+    }
+
+    return null;
+  }
+
   static parseSQL = parseFromSQL;
 
   // ✅ Detect date format safely with detailed error messages
@@ -191,6 +338,13 @@ export class DateTime {
     console.log('[DateTime.format] Is UTC:', this.isUTC);
     console.log('[DateTime.format] Local hours:', this.date.getHours());
     console.log('[DateTime.format] UTC hours:', this.date.getUTCHours());
+
+    // For UTC dates, we should use the date as is since it's already in UTC
+    if (this.isUTC) {
+      return formatDate(this.date, pattern, this.isUTC);
+    }
+
+    // For non-UTC dates, use the date as is since it's already in local time
     return formatDate(this.date, pattern, this.isUTC);
   }
 
@@ -337,8 +491,8 @@ diff(other: DateTime): Duration;
     if (!unit) {
       return Duration.from(diffMs, TimeUnit.Milliseconds);
     }
-    
-    switch (unit) {
+
+  switch (unit) {
       case RelativeUnit.Years:
         return thisDate.getUTCFullYear() - otherDate.getUTCFullYear();
       case RelativeUnit.Months:
@@ -379,7 +533,7 @@ diff(other: DateTime): Duration;
       case RelativeUnit.Seconds:
         return Math.floor(diffMs / 1000);
       default:
-        return diffMs;
+      return diffMs;
     }
   }
 
@@ -413,9 +567,31 @@ diff(other: DateTime): Duration;
     return getTimeZoneName();
   }
 
-  // ✅ Convert to another time zone (Intl API)
-  convertToTimeZone(targetTimeZone: string): DateTime {
-    return new DateTime(convertToTimeZone(this.date, targetTimeZone));
+  /**
+   * Convert the current DateTime to a different timezone
+   */
+  public convertToTimeZone(timezone: TimeZone): DateTime {
+    // If converting to UTC, we should preserve the original UTC time
+    if (timezone === TimeZone.UTC) {
+      return new DateTime(this.date, true);
+    }
+    
+    // For other timezones:
+    // 1. Get the current timezone offset
+    const currentOffset = this.date.getTimezoneOffset();
+    
+    // 2. Get the target timezone's offset using Intl API
+    const targetDate = new Date(this.date.toLocaleString('en-US', { timeZone: timezone }));
+    const targetOffset = targetDate.getTimezoneOffset();
+    
+    // 3. Calculate the difference in offsets
+    const offsetDiff = targetOffset - currentOffset;
+    
+    // 4. Adjust the date by the offset difference
+    const adjustedDate = new Date(this.date.getTime() + offsetDiff * 60000);
+    
+    // Return a new DateTime instance with the adjusted date
+    return new DateTime(adjustedDate, false);
   }
 
   // Relative time formatting methods
@@ -470,7 +646,29 @@ diff(other: DateTime): Duration;
       }
     }
 
-    return 'AMBIGUOUS';
+    // Default case: handle long and short styles
+    const diffMs = base.getTime() - this.getTime();
+    const absDiffMs = Math.abs(diffMs);
+    const isPositive = diffMs > 0;
+
+    if (absDiffMs < 60 * 1000) { // Less than 1 minute
+      return isPositive ? 'a few seconds ago' : 'in a few seconds';
+    } else if (absDiffMs < 60 * 60 * 1000) { // Less than 1 hour
+      const minutes = Math.round(absDiffMs / (1000 * 60));
+      return isPositive ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+    } else if (absDiffMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
+      const hours = Math.round(absDiffMs / (1000 * 60 * 60));
+      return isPositive ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `in ${hours} hour${hours === 1 ? '' : 's'}`;
+    } else if (absDiffMs < 30 * 24 * 60 * 60 * 1000) { // Less than 30 days
+      const days = Math.round(absDiffMs / (1000 * 60 * 60 * 24));
+      return isPositive ? `${days} day${days === 1 ? '' : 's'} ago` : `in ${days} day${days === 1 ? '' : 's'}`;
+    } else if (absDiffMs < 365 * 24 * 60 * 60 * 1000) { // Less than 1 year
+      const months = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 30));
+      return isPositive ? `${months} month${months === 1 ? '' : 's'} ago` : `in ${months} month${months === 1 ? '' : 's'}`;
+    } else {
+      const years = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 365));
+      return isPositive ? `${years} year${years === 1 ? '' : 's'} ago` : `in ${years} year${years === 1 ? '' : 's'}`;
+    }
   }
 
   // Get ISO week number (1-53)
@@ -507,134 +705,175 @@ diff(other: DateTime): Duration;
   }
 
   // Check if date is weekend (Saturday or Sunday)
-  isWeekend(date?: Date): boolean {
-    const targetDate = date || this.date;
-    const day = targetDate.getDay(); // Always use local time for weekend detection
-    return day === 0 || day === 6;
+  isWeekend(): boolean {
+    const day = this.isUTC ? this.date.getUTCDay() : this.date.getDay();
+    return day === 0 || day === 6;  // 0 is Sunday, 6 is Saturday
   }
 
   // Add business days (skipping weekends)
   addBusinessDays(days: number): DateTime {
-    // Create a new date to avoid modifying the original
-    const newDate = new Date(this.date);
-    
-    // Ensure we're working with local midnight for consistent day calculations
-    if (!this.isUTC) {
-      newDate.setHours(0, 0, 0, 0);
-    }
-    
-    const currentDay = this.isUTC ? newDate.getUTCDay() : newDate.getDay();
+    let date = new Date(this.date);
+    let remaining = days;
+    const direction = days >= 0 ? 1 : -1;
 
-    // Handle weekends first
-    if (currentDay === 0) { // Sunday
-      newDate.setDate(newDate.getDate() + 1);
-    } else if (currentDay === 6) { // Saturday
-      newDate.setDate(newDate.getDate() + 2);
-    }
-
-    // If days is 0, return the adjusted date (which will be Monday if we started on a weekend)
-    if (days === 0) {
-      return new DateTime(newDate, this.isUTC);
-    }
-
-    // For non-zero days, count business days while skipping weekends
-    let remainingDays = Math.abs(days);
-    const direction = days > 0 ? 1 : -1;
-
-    while (remainingDays > 0) {
-      newDate.setDate(newDate.getDate() + direction);
-      const day = this.isUTC ? newDate.getUTCDay() : newDate.getDay();
-      if (day !== 0 && day !== 6) {
-        remainingDays--;
+    while (remaining !== 0) {
+      if (this.isUTC) {
+        date.setUTCDate(date.getUTCDate() + direction);
+        const day = date.getUTCDay();
+        if (day !== 0 && day !== 6) {  // 0 is Sunday, 6 is Saturday
+          remaining -= direction;
+        }
+      } else {
+        date.setDate(date.getDate() + direction);
+        const day = date.getDay();
+        if (day !== 0 && day !== 6) {  // 0 is Sunday, 6 is Saturday
+          remaining -= direction;
+        }
       }
     }
 
-    return new DateTime(newDate, this.isUTC);
+    return new DateTime(date, this.isUTC);
   }
 
   // Calculate relative time from now
-  fromNow(options: FromNowOptions = {}): string {
+  fromNow(options: { granularity?: string; cutoff?: RelativeCutoff; unit?: RelativeUnit } = {}): string {
     const now = new Date();
-    const diff = this.date.getTime() - now.getTime();
+    const diff = now.getTime() - this.date.getTime();
     const absDiff = Math.abs(diff);
-    const isInPast = diff < 0;
+    const isPositive = diff > 0;
 
-    // Handle cutoffs first
+    // Handle cutoffs
     if (options.cutoff) {
-      switch (options.cutoff) {
-        case RelativeCutoff.MomentAgo:
-          if (absDiff < 10000) {
-            return isInPast ? 'a moment ago' : 'in a moment';
-          }
-          break;
-        case RelativeCutoff.Yesterday:
-          if (absDiff < 24 * 60 * 60 * 1000 && absDiff > 60 * 60 * 1000) {
-            const nowDate = now.getDate();
-            const thisDate = this.date.getDate();
-            if (nowDate !== thisDate) {
-              return isInPast ? 'yesterday' : 'tomorrow';
-            }
-          }
-          break;
-        case RelativeCutoff.LastWeek:
-          if (absDiff < 7 * 24 * 60 * 60 * 1000) {
-            return isInPast ? 'last week' : 'next week';
-          }
-          break;
+      const daysDiff = Math.floor(absDiff / (24 * 60 * 60 * 1000));
+      if (options.cutoff === RelativeCutoff.Yesterday && daysDiff === 1) {
+        return isPositive ? 'yesterday' : 'tomorrow';
+      }
+      if (options.cutoff === RelativeCutoff.LastWeek && daysDiff >= 7 && daysDiff < 14) {
+        return isPositive ? 'last week' : 'next week';
+      }
+      if (options.cutoff === RelativeCutoff.MomentAgo && absDiff < 60000) {
+        return isPositive ? 'a moment ago' : 'in a moment';
       }
     }
 
-    // For very short durations
-    if (absDiff < 10000) {
-      return isInPast ? 'a few seconds ago' : 'in a few seconds';
+    // Handle very short durations
+    if (absDiff < 60000) { // Less than 1 minute
+      return isPositive ? 'a few seconds ago' : 'in a few seconds';
     }
 
-    // If a specific unit is requested, calculate only that unit
+    // Handle specific unit
     if (options.unit) {
-      let value = 0;
-      switch (options.unit) {
-        case RelativeUnit.Years:
-          value = Math.floor(absDiff / UNIT_MS.y);
-          break;
-        case RelativeUnit.Months:
-          value = Math.floor(absDiff / UNIT_MS.M);
-          break;
-        case RelativeUnit.Weeks:
-          value = Math.floor(absDiff / UNIT_MS.w);
-          break;
-        case RelativeUnit.Days:
-          value = Math.floor(absDiff / UNIT_MS.d);
-          break;
-        case RelativeUnit.Hours:
-          value = Math.floor(absDiff / UNIT_MS.h);
-          break;
-        case RelativeUnit.Minutes:
-          value = Math.floor(absDiff / UNIT_MS.m);
-          break;
-        case RelativeUnit.Seconds:
-          value = Math.floor(absDiff / UNIT_MS.s);
-          break;
-      }
-      return `${value === 1 ? 'a' : value} ${getUnitLabel(options.unit.charAt(0) as RelativeTimeUnit, value)} ${isInPast ? 'ago' : 'from now'}`;
+      const value = this.getValueInUnit(absDiff, options.unit);
+      const formattedUnit = this.formatUnit(value, options.unit);
+      return isPositive ? `${formattedUnit} ago` : `in ${formattedUnit}`;
     }
 
     // Handle granularity
-    const units = options.granularity ? options.granularity.split(' ') : ['y', 'M', 'w', 'd', 'h', 'm', 's'];
-    const result: string[] = [];
+    if (options.granularity) {
+      const units = options.granularity.split(' ') as RelativeUnit[];
+      const parts: string[] = [];
+      let remainingDiff = absDiff;
+      
+      for (const unit of units) {
+        const value = this.getValueInUnit(remainingDiff, unit);
+        if (value > 0 || parts.length > 0) {
+          parts.push(this.formatUnit(value, unit));
+          remainingDiff -= value * this.getUnitInMs(unit);
+        }
+      }
+      
+      const formattedParts = parts.join(' ');
+      return isPositive ? `${formattedParts} ago` : `in ${formattedParts}`;
+    }
 
-    // Calculate each unit
-    let remaining = absDiff;
+    // Default behavior - use most appropriate unit
+    const units: RelativeUnit[] = [
+      RelativeUnit.Years,
+      RelativeUnit.Months,
+      RelativeUnit.Weeks,
+      RelativeUnit.Days,
+      RelativeUnit.Hours,
+      RelativeUnit.Minutes,
+      RelativeUnit.Seconds
+    ];
     for (const unit of units) {
-      const value = Math.floor(remaining / UNIT_MS[unit as RelativeTimeUnit]);
-      if (value > 0 || (result.length === 0 && remaining === 0)) {
-        result.push(`${value === 1 ? 'a' : value} ${getUnitLabel(unit as RelativeTimeUnit, value)}`);
-        remaining = remaining % UNIT_MS[unit as RelativeTimeUnit];
+      const value = this.getValueInUnit(absDiff, unit);
+      if (value >= 1 || unit === RelativeUnit.Seconds) {
+        return isPositive ? `${this.formatUnit(value, unit)} ago` : `in ${this.formatUnit(value, unit)}`;
       }
     }
 
-    // Format the result
-    const timeStr = result.join(' ');
-    return isInPast ? `${timeStr} ago` : `in ${timeStr}`;
+    return isPositive ? 'a moment ago' : 'in a moment';
+  }
+
+  private getValueInUnit(diff: number, unit: RelativeUnit): number {
+    switch (unit) {
+      case RelativeUnit.Years:
+        return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+      case RelativeUnit.Months:
+        return Math.floor(diff / (30.44 * 24 * 60 * 60 * 1000));
+      case RelativeUnit.Weeks:
+        return Math.floor(diff / (7 * 24 * 60 * 60 * 1000));
+      case RelativeUnit.Days:
+        return Math.floor(diff / (24 * 60 * 60 * 1000));
+      case RelativeUnit.Hours:
+        return Math.floor(diff / (60 * 60 * 1000));
+      case RelativeUnit.Minutes:
+        return Math.floor(diff / (60 * 1000));
+      case RelativeUnit.Seconds:
+        return Math.floor(diff / 1000);
+      default:
+        return 0;
+    }
+  }
+
+  private formatUnit(value: number, unit: RelativeUnit): string {
+    if (value === 1) {
+      return 'a ' + this.getUnitName(unit);
+    }
+    return value + ' ' + this.getUnitName(unit) + (value === 1 ? '' : 's');
+  }
+
+  private getUnitName(unit: RelativeUnit): string {
+    switch (unit) {
+      case RelativeUnit.Years:
+        return 'year';
+      case RelativeUnit.Months:
+        return 'month';
+      case RelativeUnit.Weeks:
+        return 'week';
+      case RelativeUnit.Days:
+        return 'day';
+      case RelativeUnit.Hours:
+        return 'hour';
+      case RelativeUnit.Minutes:
+        return 'minute';
+      case RelativeUnit.Seconds:
+        return 'second';
+      default:
+        return '';
+    }
+  }
+
+  private getUnitInMs(unit: RelativeUnit): number {
+    switch (unit) {
+      case RelativeUnit.Years:
+        return 365.25 * 24 * 60 * 60 * 1000;
+      case RelativeUnit.Months:
+        return 30.44 * 24 * 60 * 60 * 1000;
+      case RelativeUnit.Weeks:
+        return 7 * 24 * 60 * 60 * 1000;
+      case RelativeUnit.Days:
+        return 24 * 60 * 60 * 1000;
+      case RelativeUnit.Hours:
+        return 60 * 60 * 1000;
+      case RelativeUnit.Minutes:
+        return 60 * 1000;
+      case RelativeUnit.Seconds:
+        return 1000;
+      default:
+        return 0;
+    }
   }
 
   // ✅ Start of time unit
@@ -801,6 +1040,15 @@ diff(other: DateTime): Duration;
 
   getYear(): number {
     return this.date.getFullYear();
+  }
+
+  toDate(): Date {
+    return new Date(this.date.getTime());
+  }
+
+  private static isUTCString(input: string): boolean {
+    // Check if the string ends with 'Z' or has a timezone offset (+/-HH:mm)
+    return /Z$|[+-]\d{2}:?\d{2}$/.test(input);
   }
 }
 

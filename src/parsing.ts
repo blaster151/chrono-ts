@@ -4,13 +4,23 @@ import { TimeUnit, RelativeUnit } from './types';
 const SQL_FORMATS = [
   {
     type: 'standard' as const,
-    pattern: /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/,
+    pattern: /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:\s*([+-]\d{2}:?\d{2})|Z)?$/,
     converter: (match: RegExpMatchArray) => {
       const ms = match[7] ? parseInt(match[7].slice(0, 3).padEnd(3, '0')) : 0;
-      return new Date(
+      const date = new Date(Date.UTC(
         parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
         parseInt(match[4]), parseInt(match[5]), parseInt(match[6]), ms
-      );
+      ));
+      
+      if (match[8]) {
+        const offset = match[8].replace(':', '');
+        const hours = parseInt(offset.slice(0, 2));
+        const minutes = parseInt(offset.slice(2));
+        const totalOffset = (hours * 60 + minutes) * (offset.startsWith('+') ? 1 : -1);
+        date.setUTCMinutes(date.getUTCMinutes() - totalOffset);
+      }
+      
+      return date;
     }
   },
   {
@@ -22,13 +32,23 @@ const SQL_FORMATS = [
   },
   {
     type: 'standard' as const,
-    pattern: /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/,
+    pattern: /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:\s*([+-]\d{2}:?\d{2})|Z)?$/,
     converter: (match: RegExpMatchArray) => {
       const ms = match[7] ? parseInt(match[7].slice(0, 3).padEnd(3, '0')) : 0;
-      return new Date(
+      const date = new Date(Date.UTC(
         parseInt(match[1]), parseInt(match[2]) - 1, parseInt(match[3]),
         parseInt(match[4]), parseInt(match[5]), parseInt(match[6]), ms
-      );
+      ));
+      
+      if (match[8]) {
+        const offset = match[8].replace(':', '');
+        const hours = parseInt(offset.slice(0, 2));
+        const minutes = parseInt(offset.slice(2));
+        const totalOffset = (hours * 60 + minutes) * (offset.startsWith('+') ? 1 : -1);
+        date.setUTCMinutes(date.getUTCMinutes() - totalOffset);
+      }
+      
+      return date;
     }
   },
   {
@@ -40,11 +60,14 @@ const SQL_FORMATS = [
   },
   {
     type: 'oracle' as const,
-    pattern: /^(\d{2})-([A-Z]{3})-(\d{2})$/,
+    pattern: /^(\d{2})-([A-Z]{3})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2}) (AM|PM)$/,
     converter: (match: RegExpMatchArray) => {
       const months = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
       const year = parseInt(match[3]) + (parseInt(match[3]) < 50 ? 2000 : 1900);
-      return new Date(year, months[match[2] as keyof typeof months], parseInt(match[1]));
+      let hour = parseInt(match[4]);
+      if (match[7] === 'PM' && hour !== 12) hour += 12;
+      if (match[7] === 'AM' && hour === 12) hour = 0;
+      return new Date(year, months[match[2] as keyof typeof months], parseInt(match[1]), hour, parseInt(match[5]), parseInt(match[6]));
     }
   },
   {
@@ -80,6 +103,16 @@ export let lastSuccessfulSQLFormat: typeof SQL_FORMATS[0] | null = null;
 
 export function parseFromSQL(input: string): DateTime | null {
   console.log('[parseFromSQL] Input:', input);
+  
+  // Try cached format first if available
+  if (lastSuccessfulSQLFormat) {
+    console.log('[parseFromSQL] Trying cached format:', lastSuccessfulSQLFormat);
+    const result = parseWithFormat(input, lastSuccessfulSQLFormat);
+    if (result) {
+      console.log('[parseFromSQL] Successfully parsed with cached format');
+      return result;
+    }
+  }
   
   // Try each SQL format in order
   for (const format of SQL_FORMATS) {
@@ -144,7 +177,7 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
     const now = DateTime.now();
     const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const targetDay = weekdays.indexOf(weekday);
-    const currentDay = new Date().getDay();
+    const currentDay = now.getDay();
     
     let daysToAdd = targetDay - currentDay;
     if (direction === 'next') {

@@ -1,10 +1,11 @@
 import { describe, test, expect } from "vitest";
-import { DateTime, TimeUnit } from "../src/datetime";
+import { DateTime } from "../src/datetime";
+import { RelativeUnit } from "../src/types";
 
 describe("DateTime Recurrence", () => {
   test("should generate correct recurring dates", () => {
-    const recurring = DateTime.from("2025-03-19").recur(1, TimeUnit.Days, 3).get();
-    expect(recurring.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
+    const recurring = DateTime.from("2025-03-19")?.recur(1, RelativeUnit.Days, 3).get();
+    expect(recurring?.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
       "2025-03-19",
       "2025-03-20",
       "2025-03-21"
@@ -13,11 +14,11 @@ describe("DateTime Recurrence", () => {
 
   test("should stop recurrence at a specific date", () => {
     const recurring = DateTime.from("2025-03-19")
-      .recur(1, TimeUnit.Days)
+      ?.recur(1, RelativeUnit.Days)
       .until("2025-03-21")
       .get();
 
-    expect(recurring.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
+    expect(recurring?.map(dt => dt.format("YYYY-MM-DD"))).toEqual([
       "2025-03-19",
       "2025-03-20",
       "2025-03-21"
@@ -26,12 +27,14 @@ describe("DateTime Recurrence", () => {
 
   test("should stream recurrence dynamically", async () => {
     const recurring = DateTime.from("2025-03-19")
-      .recur(1, TimeUnit.Seconds)
+      ?.recur(1, RelativeUnit.Seconds)
       .asAsyncIterable(1, 3);
 
     const results: string[] = [];
-    for await (const dt of recurring) {
-      results.push(dt.format("YYYY-MM-DD HH:mm:ss"));
+    if (recurring) {
+      for await (const dt of recurring) {
+        results.push(dt.format("YYYY-MM-DD HH:mm:ss"));
+      }
     }
 
     expect(results.length).toBe(3);
@@ -41,7 +44,7 @@ describe("DateTime Recurrence", () => {
 
   test("should return an empty array if no occurrences fit", () => {
     const recurring = DateTime.from("2025-03-19")
-      .recur(1, TimeUnit.Days)
+      ?.recur(1, RelativeUnit.Days)
       .until("2025-03-18") // Invalid range
       .get();
 
