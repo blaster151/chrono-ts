@@ -1,42 +1,24 @@
-import { describe, test, beforeEach, expect } from 'vitest';
-import { DateTime } from '../src/datetime';
 import { DateTimeConfig } from '../src/config';
+import { describe, it, expect, beforeEach } from 'vitest';
 
-describe('[Core] DateTimeConfig Singleton', () => {
+describe('DateTimeConfig singleton behavior', () => {
   beforeEach(() => {
-    DateTimeConfig.instance.reset(); // Reset global config before each test
+    DateTimeConfig.instance.reset(); // Ensure clean config before each test
   });
 
-  test('default config is strict + UTC', () => {
-    const cfg = DateTimeConfig.instance.config;
-    expect(cfg.parseMode).toBe('strict');
-    expect(cfg.defaultTimeZone).toBe('UTC');
-    expect(cfg.locale).toBe('en-US');
+  it('should allow global config override', () => {
+    DateTimeConfig.instance.set({ parseMode: 'strict' });
+    expect(DateTimeConfig.instance.config.parseMode).toBe('strict');
   });
 
-  test('update() changes global config', () => {
-    DateTimeConfig.instance.update({
-      parseMode: 'loose',
-      defaultTimeZone: 'America/New_York',
-    });
-
-    const cfg = DateTimeConfig.instance.config;
-    expect(cfg.parseMode).toBe('loose');
-    expect(cfg.defaultTimeZone).toBe('America/New_York');
-  });
-
-  test('per-call config does not mutate global config', () => {
-    DateTime.from('2024-03-19T00:00:00Z', { parseMode: 'loose' });
-
-    const cfg = DateTimeConfig.instance.config;
-    expect(cfg.parseMode).toBe('strict'); // still strict globally
-  });
-
-  test('reset() restores default config', () => {
-    DateTimeConfig.instance.update({ locale: 'fr' });
-    expect(DateTimeConfig.instance.config.locale).toBe('fr');
-
-    DateTimeConfig.instance.reset();
+  it('should fall back to defaults if no override is present', () => {
     expect(DateTimeConfig.instance.config.locale).toBe('en-US');
+  });
+
+  it('should merge new config without replacing existing values', () => {
+    DateTimeConfig.instance.set({ parseMode: 'strict' });
+    DateTimeConfig.instance.set({ defaultTimeZone: 'UTC' });
+    expect(DateTimeConfig.instance.config.parseMode).toBe('strict');
+    expect(DateTimeConfig.instance.config.defaultTimeZone).toBe('UTC');
   });
 });

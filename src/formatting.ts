@@ -17,6 +17,8 @@ export function formatDate(date: Date | null, pattern: string, isUTC: boolean = 
     return '';
   }
 
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
   // For UTC dates, use UTC getters
   // For non-UTC dates, use local getters
   const getters = {
@@ -27,6 +29,7 @@ export function formatDate(date: Date | null, pattern: string, isUTC: boolean = 
     mm: isUTC ? date.getUTCMinutes() : date.getMinutes(),
     ss: isUTC ? date.getUTCSeconds() : date.getSeconds(),
     SSS: isUTC ? date.getUTCMilliseconds() : date.getMilliseconds(),
+    dddd: dayNames[isUTC ? date.getUTCDay() : date.getDay()],
   };
 
   console.log('[formatDate] Input date:', date.toISOString());
@@ -35,11 +38,12 @@ export function formatDate(date: Date | null, pattern: string, isUTC: boolean = 
   console.log('[formatDate] Local hours:', date.getHours());
   console.log('[formatDate] UTC hours:', date.getUTCHours());
 
-  return pattern.replace(/YYYY|MM|DD|HH|mm|ss|SSS/g, (match) => {
+  return pattern.replace(/YYYY|MM|DD|HH|mm|ss|SSS|dddd/g, (match) => {
     const value = getters[match as keyof typeof getters];
     return match === 'SSS' ? String(value).padStart(3, '0') : String(value).padStart(2, '0');
   });
 }
+
 
 export function getOrdinalSuffix(n: number): string {
   const j = n % 10;
@@ -51,12 +55,12 @@ export function getOrdinalSuffix(n: number): string {
 }
 
 export function getTimeZoneOffset(date: Date, formatted = false): string | number {
-  const offsetMinutes = date.getTimezoneOffset();
+  const offsetMinutes = -date.getTimezoneOffset();
   if (!formatted) return offsetMinutes;
   const absOffset = Math.abs(offsetMinutes);
   const hours = Math.floor(absOffset / 60);
   const minutes = absOffset % 60;
-  return `${offsetMinutes < 0 ? "+" : "-"}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  return `${offsetMinutes > 0 ? "+" : "-"}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 export function formatToLocaleString(date: Date, format: string = 'default', options: Intl.DateTimeFormatOptions & { locale?: string } = {}): string {

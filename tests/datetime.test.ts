@@ -6,10 +6,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   // Set a fixed date for all tests
   vi.setSystemTime(new Date('2024-03-19T12:00:00Z')); // Tuesday
+
+  // Freeze time at 2024-03-19T12:00:00Z
+  DateTime.setNow(() => new Date('2024-03-19T12:00:00Z'));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  DateTime.resetNow();
 });
 
 describe("DateTime Core Functionality", () => {
@@ -169,7 +173,7 @@ describe('DateTime', () => {
     test('should support cutoffs', () => {
       const yesterday = DateTime.from('2024-03-18T12:00:00Z');
       const lastWeek = DateTime.from('2024-03-12T12:00:00Z');
-      const justNow = DateTime.from('2024-03-19T11:59:40Z');
+      const justNow = DateTime.now().subtract(1, TimeUnit.Minutes);
       expect(yesterday).not.toBeNull();
       expect(lastWeek).not.toBeNull();
       expect(justNow).not.toBeNull();
@@ -400,3 +404,4 @@ describe('DateTime', () => {
     });
   });
 });
+

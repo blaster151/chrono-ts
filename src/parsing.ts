@@ -1,5 +1,5 @@
 import { DateTime } from './datetime';
-import { TimeUnit, RelativeUnit } from './types';
+import { TimeUnit } from './types';
 
 const SQL_FORMATS = [
   {
@@ -157,19 +157,6 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
     if (!knownFormats.some((regex) => regex.test(input))) return null;
   }
 
-  // Handle fuzzy time phrases
-  const fuzzyMatch = input.match(/^(about|roughly|approximately)\s+(\d+)\s+(day|week|month|year)s?\s+ago$/);
-  if (fuzzyMatch) {
-    const [, , amount, unit] = fuzzyMatch;
-    const now = DateTime.now();
-    switch (unit) {
-      case 'day': return now.subtract(parseInt(amount), RelativeUnit.Days);
-      case 'week': return now.subtract(parseInt(amount) * 7, RelativeUnit.Days);
-      case 'month': return now.subtract(parseInt(amount) * 30, RelativeUnit.Days);
-      case 'year': return now.subtract(parseInt(amount), RelativeUnit.Years);
-    }
-  }
-
   // Handle weekday references
   const weekdayMatch = input.match(/^(next|last)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/);
   if (weekdayMatch) {
@@ -186,21 +173,38 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
       if (daysToAdd >= 0) daysToAdd -= 7;
     }
     
-    return now.add(daysToAdd, RelativeUnit.Days);
+    const result = now.add(daysToAdd, TimeUnit.Days);
+    return result;
   }
 
   // Handle basic relative dates
   const now = DateTime.now();
   switch (input) {
-    case 'yesterday': return now.subtract(1, RelativeUnit.Days);
-    case 'tomorrow': return now.add(1, RelativeUnit.Days);
-    case 'next week': return now.add(7, RelativeUnit.Days);
-    case 'last week': return now.subtract(7, RelativeUnit.Days);
+    case 'yesterday': {
+      const result = now.subtract(1, TimeUnit.Days);
+      return result;
+    }
+    case 'tomorrow': {
+      const result = now.add(1, TimeUnit.Days);
+      return result;
+    }
+    case 'next week': {
+      const result = now.add(7, TimeUnit.Days);
+      return result;
+    }
+    case 'last week': {
+      const result = now.subtract(7, TimeUnit.Days);
+      return result;
+    }
+    default: break;
   }
 
   // Standard Date Parsing
   const parsed = new Date(input);
-  return isNaN(parsed.getTime()) ? null : DateTime.from(parsed);
+  if (isNaN(parsed.getTime())) return null;
+  
+  const result = DateTime.from(parsed);
+  return result || null;
 }
 
 export function parseISO(isoString: string): DateTime | null {

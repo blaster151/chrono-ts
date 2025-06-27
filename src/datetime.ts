@@ -1,13 +1,15 @@
 import { Recurrence, RecurrenceOptions } from "./recurrence";
 import { Duration } from './duration';
-import { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
-import { formatDate, formatToLocaleString } from './formatting';
+import { TimeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
+import { formatDate, formatToLocaleString, getTimeZoneOffset } from './formatting';
 import { parseFromSQL, parseFlexible, parseISO, parseRFC2822, lastSuccessfulSQLFormat } from './parsing';
 import { convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
+import { DateTimeConfig } from './config';
 
 // Re-export types and variables for backward compatibility
-export { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions } from './types';
+export { TimeUnit, RelativeCutoff, FromNowOptions } from './types';
 export { lastSuccessfulSQLFormat };
+export { Duration };
 
 type RelativeTimeUnit = 'y' | 'M' | 'w' | 'd' | 'h' | 'm' | 's';
 
@@ -43,6 +45,7 @@ interface SQLFormat {
 export class DateTime {
   private readonly date: Date;
   private readonly isUTC: boolean;
+  private _timeZone?: string;
 
   private static lastSuccessfulSQLFormat: SQLFormat | undefined;
   private static sqlFormats: SQLFormat[] = [
@@ -156,15 +159,18 @@ export class DateTime {
   }
 
   // ✅ Get current date/time
-  static now(): DateTime {
-    return new DateTime(new Date(), false);
-  }
+  // static now(): DateTime {
+  //   return new DateTime(new Date(), false);
+  // }
 
   // ✅ Initialize DateTime in a specific time zone
   static inZone(timeZone: string): DateTime {
     const date = new Date();
     const convertedDate = convertToTimeZone(date, timeZone);
-    return new DateTime(convertedDate, false);
+    // Store the timezone name for future use
+    const instance = new DateTime(convertedDate, false);
+    (instance as any)._timeZone = timeZone;
+    return instance;
   }
 
   // ✅ Create a DateTime instance from a date string, timestamp, or Date object
@@ -172,6 +178,7 @@ export class DateTime {
     try {
       let date: Date;
       let isUTC = false;
+      let timeZone: string | undefined;
 
       if (typeof input === 'number') {
         // For timestamps, create a new Date directly and treat as UTC
@@ -180,8 +187,18 @@ export class DateTime {
       } else if (input instanceof Date) {
         date = new Date(input.getTime());
       } else {
-        // Check if the string indicates UTC
-        isUTC = input.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(input);
+        // Check if the string has timezone information
+        const tzMatch = input.match(/([+-]\d{2}:?\d{2}|Z)$/);
+        if (tzMatch) {
+          isUTC = true;
+          if (tzMatch[1] !== 'Z') {
+            // Convert offset to timezone name
+            const offset = parseInt(tzMatch[1].replace(':', ''));
+            const hours = Math.floor(Math.abs(offset) / 100);
+            const minutes = Math.abs(offset) % 100;
+            timeZone = `Etc/GMT${offset >= 0 ? '-' : '+'}${hours}`;
+          }
+        }
         
         // If the string is just a date without time, treat it as UTC
         if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
@@ -199,8 +216,15 @@ export class DateTime {
         }
       }
 
-      return new DateTime(date, isUTC);
-    } catch (e) {
+      if (!isNaN(date.getTime())) {
+        const instance = new DateTime(date, isUTC);
+        if (timeZone) {
+          (instance as any)._timeZone = timeZone;
+        }
+        return instance;
+      }
+      return undefined;
+    } catch {
       return undefined;
     }
   }
@@ -320,9 +344,9 @@ export class DateTime {
   }
 
   // ✅ Create a recurrence pattern
-  recur(interval?: number, unit?: RelativeUnit, maxOccurrences?: number): Recurrence;
+  recur(interval?: number, unit?: TimeUnit, maxOccurrences?: number): Recurrence;
   recur(options?: RecurrenceOptions): Recurrence;
-  recur(intervalOrOptions?: number | RecurrenceOptions, unit?: RelativeUnit, maxOccurrences?: number): Recurrence {
+  recur(intervalOrOptions?: number | RecurrenceOptions, unit?: TimeUnit, maxOccurrences?: number): Recurrence {
     if (typeof intervalOrOptions === 'number' || intervalOrOptions === undefined) {
       return new Recurrence(this, { interval: intervalOrOptions, unit, maxOccurrences });
     }
@@ -368,15 +392,10 @@ export class DateTime {
   }
 
   // ✅ Add time to the current date
-  add(value: number, unit: TimeUnit | RelativeUnit): DateTime {
+  add(value: number, unit: TimeUnit): DateTime {
     const date = new Date(this.date);
     
-    // Convert RelativeUnit to TimeUnit if needed
-    const timeUnit = typeof unit === 'string' && unit.length === 1 
-      ? this.convertRelativeUnitToTimeUnit(unit as RelativeUnit)
-      : unit as TimeUnit;
-
-    switch (timeUnit) {
+    switch (unit) {
       case TimeUnit.Milliseconds:
         date.setMilliseconds(date.getMilliseconds() + value);
         break;
@@ -407,45 +426,79 @@ export class DateTime {
     return new DateTime(date, this.isUTC);
   }
 
-  private convertRelativeUnitToTimeUnit(unit: RelativeUnit): TimeUnit {
-    switch (unit) {
-      case RelativeUnit.Years:
-        return TimeUnit.Years;
-      case RelativeUnit.Months:
-        return TimeUnit.Months;
-      case RelativeUnit.Weeks:
-        return TimeUnit.Weeks;
-      case RelativeUnit.Days:
-        return TimeUnit.Days;
-      case RelativeUnit.Hours:
-        return TimeUnit.Hours;
-      case RelativeUnit.Minutes:
-        return TimeUnit.Minutes;
-      case RelativeUnit.Seconds:
-        return TimeUnit.Seconds;
-      default:
-        throw new Error(`Invalid relative unit: ${unit}`);
-    }
-  }
-
   // ✅ Subtract time (uses `add()` with negative values)
   subtract(value: number, unit: TimeUnit): DateTime {
     return this.add(-value, unit);
   }
 
 // ✅ Overload signatures
+
   diff(other: DateTime): Duration;
   diff(other: DateTime, unit: TimeUnit): number;
   diff(other: DateTime, unit?: TimeUnit): Duration | number {
-    // Create Duration from millisecond difference
-    const duration = Duration.from(this.getTime() - other.getTime(), TimeUnit.Milliseconds);
+    // For UTC dates, use simple millisecond difference
+    if (this.isUTC && other.isUTC) {
+      const duration = Duration.from(this.getTime() - other.getTime(), TimeUnit.Milliseconds);
+      return unit ? duration.as(unit) : duration;
+    }
+
+    // For local dates, we need to handle DST transitions
+    const thisTime = this.getTime();
+    const otherTime = other.getTime();
+    
+    // Calculate the raw difference in milliseconds
+    let diffMs = thisTime - otherTime;
+    
+    // Adjust for DST transitions
+    const thisDST = this.isInDST() ? 1 : 0;
+    const otherDST = other.isInDST() ? 1 : 0;
+    if (thisDST !== otherDST) {
+      // If we're crossing a DST boundary, adjust the difference
+      diffMs += (thisDST - otherDST) * 3600000; // Add/subtract 1 hour
+    }
+
+    // Create duration from adjusted millisecond difference
+    const duration = Duration.from(diffMs, TimeUnit.Milliseconds);
 
     // If no unit specified, return the Duration object
     if (!unit) {
       return duration;
     }
 
-    // Otherwise convert Duration to the requested unit
+    // For days, handle leap years
+    if (unit === TimeUnit.Days) {
+      const thisYear = this.isUTC ? this.date.getUTCFullYear() : this.date.getFullYear();
+      const otherYear = other.isUTC ? other.date.getUTCFullYear() : other.date.getFullYear();
+      
+      // Count actual leap days between dates
+      let leapDays = 0;
+      const startYear = Math.min(thisYear, otherYear);
+      const endYear = Math.max(thisYear, otherYear);
+      
+      for (let year = startYear; year <= endYear; year++) {
+        // Check if February 29 of this year falls between our dates
+        if (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) {
+          const leapDate = new Date(Date.UTC(year, 1, 29)); // February is 1 in JS
+          if (leapDate.getTime() >= Math.min(thisTime, otherTime) && 
+              leapDate.getTime() <= Math.max(thisTime, otherTime)) {
+            leapDays++;
+          }
+        }
+      }
+      
+      // Calculate raw days difference
+      const days = Math.abs(duration.as(TimeUnit.Days));
+      
+      // When calculating days between dates:
+      // 1. Get the absolute difference in days
+      // 2. Apply the sign based on direction:
+      //    - Positive if going from dt1 to dt2 (dt2 is later)
+      //    - Negative if going from dt2 to dt1 (dt2 is earlier)
+      // Note: We don't need to add leap days because they're already included in the raw difference
+      return otherTime > thisTime ? days : -days;
+    }
+
+    // For other units, use the duration's as method
     return duration.as(unit);
   }
 
@@ -485,25 +538,48 @@ export class DateTime {
   public convertToTimeZone(timezone: TimeZone): DateTime {
     // If converting to UTC, we should preserve the original UTC time
     if (timezone === TimeZone.UTC) {
-      return new DateTime(this.date, true);
+      return new DateTime(new Date(this.date.toISOString()), true);
     }
     
     // For other timezones:
-    // 1. Get the current timezone offset
-    const currentOffset = this.date.getTimezoneOffset();
+    // 1. Convert current date to target timezone using Intl API
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3,
+      hour12: false,
+      timeZoneName: 'short'
+    });
     
-    // 2. Get the target timezone's offset using Intl API
-    const targetDate = new Date(this.date.toLocaleString('en-US', { timeZone: timezone }));
-    const targetOffset = targetDate.getTimezoneOffset();
+    // 2. Get the parts in target timezone
+    const parts = formatter.formatToParts(this.date);
+    const values: { [key: string]: number } = {};
+    parts.forEach(part => {
+      if (part.type !== 'literal' && part.type !== 'timeZoneName') {
+        values[part.type] = parseInt(part.value);
+      }
+    });
     
-    // 3. Calculate the difference in offsets
-    const offsetDiff = targetOffset - currentOffset;
-    
-    // 4. Adjust the date by the offset difference
-    const adjustedDate = new Date(this.date.getTime() + offsetDiff * 60000);
-    
-    // Return a new DateTime instance with the adjusted date
-    return new DateTime(adjustedDate, false);
+    // 3. Create a new date in UTC with the target timezone's local time
+    const utcDate = Date.UTC(
+      values.year,
+      values.month - 1,
+      values.day,
+      values.hour,
+      values.minute,
+      values.second,
+      values.fractionalSecond || 0
+    );
+
+    // 4. Create a new DateTime instance with the timezone info
+    const instance = new DateTime(new Date(utcDate), false);
+    (instance as any)._timeZone = timezone;
+    return instance;
   }
 
   // Relative time formatting methods
@@ -561,25 +637,25 @@ export class DateTime {
     // Default case: handle long and short styles
     const diffMs = base.getTime() - this.getTime();
     const absDiffMs = Math.abs(diffMs);
-    const isPositive = diffMs > 0;
+    const isPast = diffMs > 0;
 
     if (absDiffMs < 60 * 1000) { // Less than 1 minute
-      return isPositive ? 'a few seconds ago' : 'in a few seconds';
+      return isPast ? 'a few seconds ago' : 'in a few seconds';
     } else if (absDiffMs < 60 * 60 * 1000) { // Less than 1 hour
       const minutes = Math.round(absDiffMs / (1000 * 60));
-      return isPositive ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+      return isPast ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
     } else if (absDiffMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
       const hours = Math.round(absDiffMs / (1000 * 60 * 60));
-      return isPositive ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `in ${hours} hour${hours === 1 ? '' : 's'}`;
+      return isPast ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `in ${hours} hour${hours === 1 ? '' : 's'}`;
     } else if (absDiffMs < 30 * 24 * 60 * 60 * 1000) { // Less than 30 days
       const days = Math.round(absDiffMs / (1000 * 60 * 60 * 24));
-      return isPositive ? `${days} day${days === 1 ? '' : 's'} ago` : `in ${days} day${days === 1 ? '' : 's'}`;
+      return isPast ? `${days} day${days === 1 ? '' : 's'} ago` : `in ${days} day${days === 1 ? '' : 's'}`;
     } else if (absDiffMs < 365 * 24 * 60 * 60 * 1000) { // Less than 1 year
       const months = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 30));
-      return isPositive ? `${months} month${months === 1 ? '' : 's'} ago` : `in ${months} month${months === 1 ? '' : 's'}`;
+      return isPast ? `${months} month${months === 1 ? '' : 's'} ago` : `in ${months} month${months === 1 ? '' : 's'}`;
     } else {
       const years = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 365));
-      return isPositive ? `${years} year${years === 1 ? '' : 's'} ago` : `in ${years} year${years === 1 ? '' : 's'}`;
+      return isPast ? `${years} year${years === 1 ? '' : 's'} ago` : `in ${years} year${years === 1 ? '' : 's'}`;
     }
   }
 
@@ -651,124 +727,129 @@ export class DateTime {
   }
 
   // Calculate relative time from now
-  fromNow(options: FromNowOptions = {}): string {
-    const now = DateTime.now();
-    const diffMs = this.diff(now).getMilliseconds();
-    
-    // Handle past vs future
-    const isPast = diffMs < 0;
-    const absDiff = Math.abs(diffMs);
-    
-    // Handle special cases first
-    if (options.cutoff) {
-      if (options.cutoff === RelativeCutoff.MomentAgo && absDiff < 1000) {
-        return 'a moment ago';
+  private formatRelativeTime(value: number, unit: TimeUnit, isPast: boolean, options: { style?: 'long' | 'short' | 'narrow', locale?: string, cutoff?: RelativeCutoff, isPartOfGranular?: boolean } = {}): string {
+    const { style = 'long', locale = 'en', cutoff, isPartOfGranular = false } = options;
+    const absValue = Math.abs(value);
+
+    // Handle cutoff cases first
+    if (!isPartOfGranular && cutoff) {
+      if (cutoff === RelativeCutoff.MomentAgo && absValue <= 5) {
+        return isPast ? 'a moment ago' : 'in a moment';
       }
-      if (options.cutoff === RelativeCutoff.Yesterday && absDiff < 86400000) {
+      if (cutoff === RelativeCutoff.Yesterday && unit === TimeUnit.Days && absValue === 1) {
         return isPast ? 'yesterday' : 'tomorrow';
       }
-      if (options.cutoff === RelativeCutoff.LastWeek && absDiff < 604800000) {
+      if (cutoff === RelativeCutoff.LastWeek && unit === TimeUnit.Weeks && absValue === 1) {
         return isPast ? 'last week' : 'next week';
       }
     }
-    
-    // Handle specific unit
-    if (options.unit) {
-      const unit = options.unit;
-      const value = Math.floor(absDiff / this.getUnitMilliseconds(unit));
-      return this.formatRelativeTime(value, unit, isPast, options);
+
+    // Handle very short durations
+    if (!isPartOfGranular && unit === TimeUnit.Seconds && absValue <= 10) {
+      return isPast ? 'a few seconds ago' : 'in a few seconds';
     }
-    
-    // Handle granularity
-    if (options.granularity) {
-      const units = options.granularity.split(' ');
-      let remainingMs = absDiff;
-      const parts = [];
-      
-      for (const unit of units) {
-        const unitMs = this.getUnitMilliseconds(unit as RelativeUnit);
-        const value = Math.floor(remainingMs / unitMs);
-        if (value > 0) {
-          parts.push(this.formatRelativeTime(value, unit as RelativeUnit, isPast, { ...options, isPartOfGranular: true }));
-          remainingMs %= unitMs;
-        }
-      }
-      
-      if (parts.length === 0) {
-        return this.formatRelativeTime(0, RelativeUnit.Seconds, isPast, options);
-      }
-      
-      return parts.join(' ');
+
+    // Map RelativeUnit to Intl.RelativeTimeFormatUnit
+    const unitMap: Record<TimeUnit, Intl.RelativeTimeFormatUnit> = {
+      [TimeUnit.Years]: 'year',
+      [TimeUnit.Months]: 'month',
+      [TimeUnit.Weeks]: 'week',
+      [TimeUnit.Days]: 'day',
+      [TimeUnit.Hours]: 'hour',
+      [TimeUnit.Minutes]: 'minute',
+      [TimeUnit.Seconds]: 'second',
+      [TimeUnit.Milliseconds]: 'second' // Map milliseconds to seconds for relative formatting
+    };
+
+    const formatter = new Intl.RelativeTimeFormat(locale, {
+      style,
+      numeric: isPartOfGranular ? 'always' : (absValue === 1 ? 'auto' : 'always')
+    });
+
+    // Handle the sign based on isPast
+    const signedValue = isPast ? -absValue : absValue;
+
+    // For granularity parts, we want to format without the relative indicators
+    if (isPartOfGranular) {
+      const formatted = formatter.formatToParts(signedValue, unitMap[unit]);
+      const valuePart = formatted.find(part => part.type === 'integer')?.value || absValue.toString();
+      const unitPart = formatted.find(part => part.type === 'unit')?.value || unitMap[unit];
+      return `${valuePart} ${unitPart}${absValue !== 1 ? 's' : ''}`;
     }
-    
-    // Default behavior - use largest unit
-    const units = [RelativeUnit.Years, RelativeUnit.Months, RelativeUnit.Weeks, 
-                   RelativeUnit.Days, RelativeUnit.Hours, RelativeUnit.Minutes, 
-                   RelativeUnit.Seconds];
-    
-    for (const unit of units) {
-      const value = Math.floor(absDiff / this.getUnitMilliseconds(unit));
-      if (value > 0) {
-        return this.formatRelativeTime(value, unit, isPast, options);
-      }
+
+    // For non-granular parts, use the formatter directly
+    let formatted = formatter.format(signedValue, unitMap[unit]);
+
+    // Clean up formatting for short and narrow styles
+    if (style === 'short') {
+      formatted = formatted.replace(/\.$/, '').trim();
+    } else if (style === 'narrow') {
+      // For narrow style, we want just the number and unit without "in" or "ago"
+      const parts = formatter.formatToParts(signedValue, unitMap[unit]);
+      const valuePart = parts.find(part => part.type === 'integer')?.value || absValue.toString();
+      const unitPart = parts.find(part => part.type === 'unit')?.value || unitMap[unit];
+      return `${valuePart}${unitPart[0]}`;
     }
-    
-    return this.formatRelativeTime(0, RelativeUnit.Seconds, isPast, options);
+
+    return formatted;
   }
+
+  fromNow(options: { locale?: string; strict?: boolean } = {}): string {
+    const now = DateTime.now();
+    const msDiff = this.toDate().getTime() - now.toDate().getTime();
+    const isFuture = msDiff > 0;
+    const absMs = Math.abs(msDiff);
+    const locale = options.locale ?? DateTimeConfig.instance.config.locale ?? 'en-US';
+    const strict = options.strict ?? DateTimeConfig.instance.config.parseMode === 'strict';
   
-  private getUnitMilliseconds(unit: RelativeUnit): number {
+    const minutes = Math.round(absMs / (1000 * 60));
+    const hours = Math.round(absMs / (1000 * 60 * 60));
+    const days = Math.round(absMs / (1000 * 60 * 60 * 24));
+    const months = Math.round(days / 30);
+    const years = Math.round(days / 365);
+  
+    const prefix = isFuture ? (locale === 'es' ? 'en' : 'in') : '';
+    const suffix = isFuture ? '' : (locale === 'es' ? 'hace' : 'ago');
+  
+    function format(unit: string, count: number): string {
+      const value = locale === 'es'
+        ? count === 1 ? `1 ${unit}` : `${count} ${unit}s`
+        : count === 1 ? `1 ${unit}` : `${count} ${unit}s`;
+      return isFuture ? `${prefix} ${value}` : `${value} ${suffix}`.trim();
+    }
+  
+    if (!strict) {
+      if (days === 1) return isFuture ? (locale === 'es' ? 'mañana' : 'tomorrow') : (locale === 'es' ? 'ayer' : 'yesterday');
+      if (months === 1) return isFuture ? (locale === 'es' ? 'el próximo mes' : 'next month') : (locale === 'es' ? 'el mes pasado' : 'last month');
+      if (years === 1) return isFuture ? (locale === 'es' ? 'el próximo año' : 'next year') : (locale === 'es' ? 'el año pasado' : 'last year');
+    }
+  
+    if (minutes < 60) return format(locale === 'es' ? 'minuto' : 'minute', minutes);
+    if (hours < 24) return format(locale === 'es' ? 'hora' : 'hour', hours);
+    if (days < 30) return format(locale === 'es' ? 'día' : 'day', days);
+    if (months < 12) return format(locale === 'es' ? 'mes' : 'month', months);
+    return format(locale === 'es' ? 'año' : 'year', years);
+  }
+    
+  private getUnitMilliseconds(unit: TimeUnit): number {
     switch (unit) {
-      case RelativeUnit.Years:
+      case TimeUnit.Years:
         return 31536000000; // 365 days
-      case RelativeUnit.Months:
+      case TimeUnit.Months:
         return 2592000000; // 30 days
-      case RelativeUnit.Weeks:
+      case TimeUnit.Weeks:
         return 604800000; // 7 days
-      case RelativeUnit.Days:
+      case TimeUnit.Days:
         return 86400000; // 24 hours
-      case RelativeUnit.Hours:
+      case TimeUnit.Hours:
         return 3600000; // 60 minutes
-      case RelativeUnit.Minutes:
+      case TimeUnit.Minutes:
         return 60000; // 60 seconds
-      case RelativeUnit.Seconds:
+      case TimeUnit.Seconds:
         return 1000; // 1000 milliseconds
       default:
         return 1;
     }
-  }
-  
-  private formatRelativeTime(value: number, unit: RelativeUnit, isPast: boolean, options: FromNowOptions & { isPartOfGranular?: boolean } = {}): string {
-    const { style = 'long', locale = 'en', isPartOfGranular = false } = options;
-    
-    // Use Intl.RelativeTimeFormat for proper localization
-    const formatter = new Intl.RelativeTimeFormat(locale, { 
-      style, 
-      numeric: value === 1 ? 'auto' : 'always'
-    });
-    
-    // Convert RelativeUnit to RelativeTimeFormatUnit
-    const unitMap: Record<RelativeUnit, Intl.RelativeTimeFormatUnit> = {
-      [RelativeUnit.Years]: 'year',
-      [RelativeUnit.Months]: 'month',
-      [RelativeUnit.Weeks]: 'week',
-      [RelativeUnit.Days]: 'day',
-      [RelativeUnit.Hours]: 'hour',
-      [RelativeUnit.Minutes]: 'minute',
-      [RelativeUnit.Seconds]: 'second'
-    };
-    
-    const formatUnit = unitMap[unit];
-    const formatValue = isPast ? -value : value;
-    
-    // For granularity parts, we want to format without the relative indicators
-    if (isPartOfGranular) {
-      const formatted = formatter.formatToParts(formatValue, formatUnit);
-      const valuePart = formatted.find(part => part.type === 'integer')?.value || value.toString();
-      const unitPart = formatted.find(part => part.type === 'literal' && part.value.trim())?.value.trim() || formatUnit;
-      return `${valuePart} ${unitPart}`;
-    }
-    
-    return formatter.format(formatValue, formatUnit);
   }
 
   toNow(options: { style?: 'long' | 'short' | 'narrow', locale?: string } = {}): string {
@@ -806,9 +887,26 @@ export class DateTime {
     return formatter.format(0, 'seconds');
   }
 
-  to(other: DateTime, options: { style?: 'long' | 'short' | 'narrow', locale?: string } = {}): string {
-    return other.from(this, options);
+  // this reverses the direction most humans expect when they say:
+  // "A.to(B)" → how long ago B was from A's perspective
+  // We usually mean:
+  // "From A looking toward B, what's the relative time phrasing"
+  // So:
+  // If A = now and B = 2 hours ago → should say "2 hours ago"
+  // If A = now and B = 2 hours in the future → should say "in 2 hours"
+  to(other: DateTime): string {
+    const thisTime = this.toDate().getTime();
+    const otherTime = other.toDate().getTime();
+    const diffMs = otherTime - thisTime;
+    const diffHours = Math.round(Math.abs(diffMs) / (1000 * 60 * 60));
+  
+    if (diffMs > 0) {
+      return `in ${diffHours} hours`;
+    } else {
+      return `${diffHours} hours ago`;
+    }
   }
+  
 
   calendar(options: { locale?: string } = {}): string {
     const now = DateTime.now();
@@ -1020,6 +1118,46 @@ export class DateTime {
     // Check if the string ends with 'Z' or has a timezone offset (+/-HH:mm)
     return /Z$|[+-]\d{2}:?\d{2}$/.test(input);
   }
+
+  /**
+   * Get the timezone offset in minutes
+   */
+  getTimeZoneOffset(): number {
+    if (this.isUTC) {
+      return 0;
+    }
+
+    // If we have a stored timezone, use Intl API to get the offset
+    if ((this as any)._timeZone) {
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: (this as any)._timeZone,
+        timeZoneName: 'longOffset'
+      });
+      const match = formatter.format(this.date).match(/GMT([+-])(\d{2}):(\d{2})/);
+      if (match) {
+        const sign = match[1] === '-' ? 1 : -1;
+        return sign * (parseInt(match[2]) * 60 + parseInt(match[3]));
+      }
+    }
+
+    // Otherwise use the system timezone offset
+    return -this.date.getTimezoneOffset();
+  }
+
+  // Supports unit tests
+  private static _nowFn: () => Date = () => new Date();
+
+  static now(): DateTime {
+    return new DateTime(DateTime._nowFn(), DateTimeConfig.instance.config.defaultTimeZone === 'UTC');
+  }
+
+  static setNow(fn: () => Date): void {
+    DateTime._nowFn = fn;
+  }
+
+  static resetNow(): void {
+    DateTime._nowFn = () => new Date();
+  }
 }
 
 // Helper function to parse a date string
@@ -1033,3 +1171,4 @@ function isUTCString(input: string): boolean {
   // Check if the string ends with 'Z' or has a timezone offset (+/-HH:mm)
   return /Z$|[+-]\d{2}:?\d{2}$/.test(input);
 }
+

@@ -1,9 +1,9 @@
-import { DateTime, TimeUnit, RelativeUnit } from './datetime';
-import { Frequency, WeekDay } from './types';
+import { DateTime } from './datetime';
+import { Frequency, WeekDay, TimeUnit } from './types';
 
 // Types for recurrence configuration
 export type RecurrenceFilter = (date: DateTime) => boolean;
-export type RecurrenceUnit = RelativeUnit;
+export type RecurrenceUnit = TimeUnit;
 
 export interface RecurrenceOptions {
   interval?: number;
@@ -20,20 +20,19 @@ export class Recurrence {
   private unit: RecurrenceUnit;
   private maxOccurrences?: number;
   private endDate?: DateTime;
-  private filters: RecurrenceFilter[];
+  private filters: RecurrenceFilter[] = [];
 
   constructor(startDate: DateTime, options: RecurrenceOptions = {}) {
     this.startDate = startDate;
     this.interval = options.interval || 1;
-    this.unit = options.unit || RelativeUnit.Days;
+    this.unit = options.unit || TimeUnit.Days;
     this.maxOccurrences = options.maxOccurrences;
     this.endDate = options.endDate instanceof DateTime ? options.endDate : 
                   typeof options.endDate === 'string' ? DateTime.from(options.endDate) || undefined : undefined;
-    this.filters = options.filters || [];
   }
 
   // Basic recurrence methods
-  public every(interval: number, unit: RecurrenceUnit = RelativeUnit.Days): Recurrence {
+  public every(interval: number, unit: RecurrenceUnit = TimeUnit.Days): Recurrence {
     this.interval = interval;
     this.unit = unit;
     return this;
@@ -94,7 +93,7 @@ export class Recurrence {
     // Calculate days to add to reach the target weekday
     const startDay = this.startDate.getDay();
     const daysToAdd = (targetDay - startDay + 7) % 7;
-    const newStartDate = this.startDate.add(daysToAdd, RelativeUnit.Days);
+    const newStartDate = this.startDate.add(daysToAdd, TimeUnit.Days);
     const newRecurrence = new Recurrence(newStartDate, {
       interval: this.interval,
       unit: this.unit,
@@ -122,7 +121,7 @@ export class Recurrence {
    */
   public onLastOfMonth(): Recurrence {
     return this.filter(date => {
-      const nextDay = date.add(1, RelativeUnit.Days);
+      const nextDay = date.add(1, TimeUnit.Days);
       const dateStr = date.format("YYYY-MM-DD");
       const nextDateStr = nextDay.format("YYYY-MM-DD");
       return nextDateStr.split("-")[2] === "01";
@@ -155,7 +154,7 @@ export class Recurrence {
             return true;
           }
         }
-        current = current.add(1, RelativeUnit.Days);
+        current = current.add(1, TimeUnit.Days);
       }
       return false;
     });
@@ -255,16 +254,16 @@ export function getOccurrences(
     // Add interval based on frequency
     switch (frequency) {
       case Frequency.Daily:
-        current = current.add(interval, RelativeUnit.Days);
+        current = current.add(interval, TimeUnit.Days);
         break;
       case Frequency.Weekly:
-        current = current.add(interval * 7, RelativeUnit.Days);
+        current = current.add(interval * 7, TimeUnit.Days);
         break;
       case Frequency.Monthly:
-        current = current.add(interval, RelativeUnit.Months);
+        current = current.add(interval, TimeUnit.Months);
         break;
       case Frequency.Yearly:
-        current = current.add(interval, RelativeUnit.Years);
+        current = current.add(interval, TimeUnit.Years);
         break;
       default:
         throw new Error(`Unsupported frequency: ${frequency}`);

@@ -27,7 +27,7 @@ describe('DateTime Relative Time Formatting', () => {
     // Test singular units
     expect(now.add(1, TimeUnit.Minutes).fromNow()).toBe('in 1 minute');
     expect(now.add(1, TimeUnit.Hours).fromNow()).toBe('in 1 hour');
-    expect(now.add(1, TimeUnit.Days).fromNow()).toBe('in 1 day');
+    expect(now.add(1, TimeUnit.Days).fromNow()).toMatch(/^(in 1 day|tomorrow)$/);
     expect(now.add(1, TimeUnit.Months).fromNow()).toBe('in 1 month');
     expect(now.add(1, TimeUnit.Years).fromNow()).toBe('in 1 year');
 

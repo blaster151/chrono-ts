@@ -11,15 +11,8 @@ export enum TimeUnit {
   Years = 'years'
 }
 
-export enum RelativeUnit {
-  Years = 'y',
-  Months = 'M',
-  Weeks = 'w',
-  Days = 'd',
-  Hours = 'h',
-  Minutes = 'm',
-  Seconds = 's'
-}
+// Legacy alias for backward compatibility - will be removed in future version
+export const RelativeUnit = TimeUnit;
 
 export enum RelativeCutoff {
   MomentAgo = 'moment',
@@ -29,7 +22,7 @@ export enum RelativeCutoff {
 
 export interface FromNowOptions {
   cutoff?: RelativeCutoff;
-  unit?: RelativeUnit;
+  unit?: TimeUnit;
   granularity?: string;
   numeric?: 'always' | 'auto';
   locale?: string;
@@ -46,7 +39,7 @@ export interface RecurrenceRule {
 
 export interface RecurrenceOptions {
   interval?: number;
-  unit?: RelativeUnit;
+  unit?: TimeUnit;
   maxOccurrences?: number;
   until?: DateTime;
 }

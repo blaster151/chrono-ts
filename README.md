@@ -49,6 +49,473 @@ const daily = now.recur(1, TimeUnit.Days);
 const weekly = now.recur(1, TimeUnit.Weeks);
 ```
 
+## Recurrence Patterns
+
+The recurrence feature allows you to generate sequences of dates based on various patterns. This is useful for scheduling, calendar applications, and business logic that requires recurring events.
+
+### Basic Usage
+
+```typescript
+import { DateTime, RelativeUnit } from 'chrono-ts';
+
+// Create a daily recurrence starting from today
+const startDate = DateTime.from("2024-03-19");
+const dailyRecurrence = startDate.recur(1, RelativeUnit.Days);
+
+// Get the next 5 occurrences
+const next5Days = dailyRecurrence.times(5).get();
+// Returns: [2024-03-19, 2024-03-20, 2024-03-21, 2024-03-22, 2024-03-23]
+
+// Recur until a specific date
+const untilDate = DateTime.from("2024-03-25");
+const limitedRecurrence = startDate.recur(1, RelativeUnit.Days).until(untilDate);
+const dates = limitedRecurrence.get();
+// Returns dates from 2024-03-19 to 2024-03-25
+```
+
+### Common Use Cases
+
+#### 1. Weekly Meetings
+```typescript
+// Every Monday at 9 AM
+const mondayMeetings = DateTime.from("2024-03-18 09:00:00")
+  .recur(1, RelativeUnit.Weeks)
+  .onWeekday("monday")
+  .times(10); // Next 10 meetings
+
+const meetingDates = mondayMeetings.get();
+```
+
+#### 2. Business Day Operations
+```typescript
+// Every business day (Monday-Friday)
+const businessDays = DateTime.from("2024-03-19")
+  .recur(1, RelativeUnit.Days)
+  .onBusinessDays()
+  .until("2024-04-19");
+
+const workDays = businessDays.get();
+```
+
+#### 3. Monthly Reports
+```typescript
+// First day of each month
+const monthlyReports = DateTime.from("2024-03-01")
+  .recur(1, RelativeUnit.Months)
+  .onFirstOfMonth()
+  .times(12); // Next 12 months
+
+const reportDates = monthlyReports.get();
+```
+
+#### 4. Complex Scheduling
+```typescript
+// Every 2 weeks on Tuesday
+const biweeklyMeetings = DateTime.from("2024-03-19")
+  .recur(2, RelativeUnit.Weeks)
+  .onWeekday("tuesday")
+  .until("2024-12-31");
+
+const meetingSchedule = biweeklyMeetings.get();
+```
+
+#### 5. Custom Filters
+```typescript
+// Custom filter for specific conditions
+const customRecurrence = DateTime.from("2024-03-19")
+  .recur(1, RelativeUnit.Days)
+  .filter(date => {
+    // Only include dates that are not holidays
+    const dayOfWeek = date.getDay();
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    return !isWeekend;
+  })
+  .times(20);
+```
+
+### Advanced Patterns
+
+#### Nth Weekday of Month
+```typescript
+// Third Monday of each month
+const thirdMondays = DateTime.from("2024-03-01")
+  .recur(1, RelativeUnit.Months)
+  .onNthWeekdayOfMonth(3, "monday")
+  .times(6);
+```
+
+#### Last Day of Month
+```typescript
+// Last day of each month
+const monthEnds = DateTime.from("2024-03-01")
+  .recur(1, RelativeUnit.Months)
+  .onLastOfMonth()
+  .times(12);
+```
+
+#### Streaming Recurrence
+```typescript
+// Stream dates asynchronously (useful for real-time applications)
+const streamingRecurrence = DateTime.from("2024-03-19")
+  .recur(1, RelativeUnit.Hours)
+  .asAsyncIterable(1000); // 1 second delay between yields
+
+// Usage in async function
+async function processStreamingDates() {
+  for await (const date of streamingRecurrence) {
+    console.log(`Processing: ${date.format('YYYY-MM-DD HH:mm:ss')}`);
+    // Process each date as it comes
+  }
+}
+```
+
+### Recurrence API Reference
+
+#### Creating Recurrence Patterns
+
+```typescript
+// Method 1: Simple parameters
+DateTime.recur(interval: number, unit: RelativeUnit, maxOccurrences?: number)
+
+// Method 2: Options object
+DateTime.recur({
+  interval?: number,
+  unit?: RelativeUnit,
+  maxOccurrences?: number,
+  endDate?: DateTime | string,
+  filters?: RecurrenceFilter[]
+})
+```
+
+#### Recurrence Methods
+
+- **`every(interval: number, unit: RelativeUnit)`**: Set the recurrence interval
+- **`times(maxOccurrences: number)`**: Limit the number of occurrences
+- **`until(endDate: DateTime | string)`**: Set an end date for the recurrence
+- **`filter(filter: RecurrenceFilter)`**: Add a custom filter function
+- **`onWeekdays()`**: Filter to only include weekdays (Monday-Friday)
+- **`onBusinessDays()`**: Alias for `onWeekdays()`
+- **`onWeekday(day: string | number)`**: Filter to a specific weekday
+- **`onFirstOfMonth()`**: Filter to only the first day of each month
+- **`onLastOfMonth()`**: Filter to only the last day of each month
+- **`onNthWeekdayOfMonth(n: number, weekday: string)`**: Filter to the nth occurrence of a weekday in each month
+- **`get()`**: Get all matching dates as an array
+- **`asAsyncIterable(delayMs?: number, maxOccurrences?: number)`**: Stream dates asynchronously
+
+#### RelativeUnit Values
+
+```typescript
+enum RelativeUnit {
+  Years = 'y',
+  Months = 'M', 
+  Weeks = 'w',
+  Days = 'd',
+  Hours = 'h',
+  Minutes = 'm',
+  Seconds = 's'
+}
+```
+
+#### Weekday Names
+
+When using `onWeekday()` or `onNthWeekdayOfMonth()`, you can use:
+- String names: `"sunday"`, `"monday"`, `"tuesday"`, `"wednesday"`, `"thursday"`, `"friday"`, `"saturday"`
+- Numeric values: `0` (Sunday) through `6` (Saturday)
+
+### Timezone Considerations in Recurrence Patterns
+
+Timezone handling is crucial for recurrence patterns, especially in scheduling applications that span multiple timezones. Understanding how timezones affect recurrence can prevent common scheduling issues.
+
+#### How Timezones Affect Recurrence
+
+Recurrence patterns inherit the timezone context from the starting DateTime object. This means:
+
+1. **The starting date's timezone determines the recurrence context**
+2. **All generated dates maintain the same timezone setting**
+3. **Timezone conversions can affect the actual occurrence times**
+
+#### Common Timezone Scenarios
+
+##### 1. UTC-Based Recurrence (Recommended for Global Applications)
+
+```typescript
+// Create recurrence in UTC - safest for global applications
+const utcStart = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
+const globalMeetings = utcStart
+  .recur(1, RelativeUnit.Weeks)
+  .times(10);
+
+// Convert to local timezone for display
+const localTimes = globalMeetings.get().map(date => 
+  date.convertToTimeZone(TimeZone.AmericaNewYork)
+);
+```
+
+##### 2. Local Timezone Recurrence
+
+```typescript
+// Recurrence in local timezone
+const localStart = DateTime.from("2024-03-19 09:00:00"); // Local time
+const localMeetings = localStart
+  .recur(1, RelativeUnit.Weeks)
+  .times(10);
+
+// This will shift with daylight saving time changes
+```
+
+##### 3. Cross-Timezone Scheduling
+
+```typescript
+// Schedule meetings that work for multiple timezones
+const nyStart = DateTime.inZone("America/New_York")
+  .from("2024-03-19 09:00:00");
+
+const crossTimezoneMeetings = nyStart
+  .recur(1, RelativeUnit.Weeks)
+  .times(10);
+
+// Convert to different timezones for participants
+const londonTimes = crossTimezoneMeetings.get().map(date => 
+  date.convertToTimeZone(TimeZone.EuropeLondon)
+);
+const tokyoTimes = crossTimezoneMeetings.get().map(date => 
+  date.convertToTimeZone(TimeZone.AsiaTokyo)
+);
+```
+
+#### Daylight Saving Time (DST) Considerations
+
+DST transitions can cause unexpected behavior in recurrence patterns:
+
+##### Problem: DST Ambiguity
+
+```typescript
+// ❌ Problematic: Recurrence during DST transition
+const dstStart = DateTime.from("2024-11-03 02:30:00"); // During DST fallback
+const problematicRecurrence = dstStart
+  .recur(1, RelativeUnit.Days)
+  .times(7);
+
+// This can cause duplicate or missing times during DST transitions
+```
+
+##### Solution: Use UTC or Handle DST Explicitly
+
+```typescript
+// ✅ Solution 1: Use UTC to avoid DST issues
+const utcStart = DateTime.from("2024-11-03T06:30:00Z", true); // 2:30 AM EST
+const safeRecurrence = utcStart
+  .recur(1, RelativeUnit.Days)
+  .times(7);
+
+// ✅ Solution 2: Handle DST transitions explicitly
+const dstAwareRecurrence = DateTime.from("2024-11-03 02:30:00")
+  .recur(1, RelativeUnit.Days)
+  .filter(date => {
+    // Skip ambiguous times during DST transitions
+    const hour = date.getHours();
+    return hour !== 2 || !date.isInDST();
+  })
+  .times(7);
+```
+
+#### Best Practices for Timezone-Aware Recurrence
+
+##### 1. Store Recurrence Patterns in UTC
+
+```typescript
+// ✅ Best Practice: Store in UTC, convert for display
+const createRecurrencePattern = (localTime: string, timezone: string) => {
+  // Convert local time to UTC for storage
+  const localDateTime = DateTime.inZone(timezone).from(localTime);
+  const utcDateTime = localDateTime.convertToTimeZone(TimeZone.UTC);
+  
+  return utcDateTime.recur(1, RelativeUnit.Weeks);
+};
+
+// Usage
+const pattern = createRecurrencePattern("09:00:00", "America/New_York");
+```
+
+##### 2. Handle Business Hours Across Timezones
+
+```typescript
+// Create business-hour aware recurrence
+const createBusinessHourRecurrence = (startTime: string, timezone: string) => {
+  const baseTime = DateTime.inZone(timezone).from(startTime);
+  
+  return baseTime
+    .recur(1, RelativeUnit.Days)
+    .onBusinessDays()
+    .filter(date => {
+      const hour = date.getHours();
+      // Only include times between 9 AM and 5 PM in the target timezone
+      return hour >= 9 && hour < 17;
+    });
+};
+```
+
+##### 3. Validate Timezone Compatibility
+
+```typescript
+// Check if a recurrence pattern works for all participants
+const validateTimezoneCompatibility = (
+  recurrence: Recurrence, 
+  timezones: string[]
+) => {
+  const dates = recurrence.get();
+  
+  return dates.every(date => {
+    return timezones.every(tz => {
+      const converted = date.convertToTimeZone(tz as TimeZone);
+      const hour = converted.getHours();
+      // Check if time falls within business hours (9 AM - 5 PM)
+      return hour >= 9 && hour < 17;
+    });
+  });
+};
+```
+
+#### Common Pitfalls and Solutions
+
+##### Pitfall 1: Ignoring DST Transitions
+
+```typescript
+// ❌ Problem: Meeting time shifts during DST
+const meeting = DateTime.from("2024-03-10 02:00:00") // Before DST
+  .recur(1, RelativeUnit.Days)
+  .times(30);
+
+// After DST starts, 2:00 AM becomes 3:00 AM
+```
+
+**Solution:**
+```typescript
+// ✅ Use UTC or handle DST explicitly
+const meeting = DateTime.from("2024-03-10T07:00:00Z", true) // 2:00 AM EST in UTC
+  .recur(1, RelativeUnit.Days)
+  .times(30);
+```
+
+##### Pitfall 2: Timezone Mismatch in Recurrence Chain
+
+```typescript
+// ❌ Problem: Mixing timezone contexts
+const start = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
+const end = DateTime.from("2024-12-31 17:00:00"); // Local time
+
+const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
+// This can cause unexpected behavior due to timezone mismatch
+```
+
+**Solution:**
+```typescript
+// ✅ Ensure consistent timezone context
+const start = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
+const end = DateTime.from("2024-12-31T17:00:00Z", true); // UTC
+
+const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
+```
+
+##### Pitfall 3: Assuming Local Timezone for Global Applications
+
+```typescript
+// ❌ Problem: Server timezone affects global scheduling
+const globalMeeting = DateTime.now() // Server's local timezone
+  .recur(1, RelativeUnit.Weeks)
+  .times(10);
+```
+
+**Solution:**
+```typescript
+// ✅ Use explicit timezone or UTC
+const globalMeeting = DateTime.inZone("UTC").now()
+  .recur(1, RelativeUnit.Weeks)
+  .times(10);
+```
+
+#### Timezone-Aware Recurrence Examples
+
+##### Example 1: Global Team Standup
+
+```typescript
+// Create a standup that works for teams in NY, London, and Tokyo
+const createGlobalStandup = () => {
+  // Start with 9 AM New York time
+  const nyStart = DateTime.inZone("America/New_York")
+    .from("2024-03-19 09:00:00");
+  
+  const standupPattern = nyStart
+    .recur(1, RelativeUnit.Days)
+    .onBusinessDays()
+    .times(20);
+  
+  // Convert to different timezones
+  const times = {
+    newYork: standupPattern.get(),
+    london: standupPattern.get().map(d => d.convertToTimeZone(TimeZone.EuropeLondon)),
+    tokyo: standupPattern.get().map(d => d.convertToTimeZone(TimeZone.AsiaTokyo))
+  };
+  
+  return times;
+};
+```
+
+##### Example 2: DST-Safe Recurrence
+
+```typescript
+// Create a recurrence pattern that handles DST transitions safely
+const createDSTSafeRecurrence = (hour: number, minute: number) => {
+  // Use UTC to avoid DST issues
+  const utcTime = DateTime.from(`2024-03-19T${hour}:${minute}:00Z`, true);
+  
+  return utcTime
+    .recur(1, RelativeUnit.Days)
+    .filter(date => {
+      // Additional validation if needed
+      return true;
+    });
+};
+```
+
+##### Example 3: Multi-Timeframe Recurrence
+
+```typescript
+// Create different recurrence patterns for different timezones
+const createTimeframeRecurrence = () => {
+  const patterns = {
+    // Morning meetings for US East Coast
+    usEast: DateTime.inZone("America/New_York")
+      .from("2024-03-19 09:00:00")
+      .recur(1, RelativeUnit.Weeks)
+      .onBusinessDays(),
+    
+    // Afternoon meetings for Europe
+    europe: DateTime.inZone("Europe/London")
+      .from("2024-03-19 14:00:00")
+      .recur(1, RelativeUnit.Weeks)
+      .onBusinessDays(),
+    
+    // Evening meetings for Asia
+    asia: DateTime.inZone("Asia/Tokyo")
+      .from("2024-03-19 18:00:00")
+      .recur(1, RelativeUnit.Weeks)
+      .onBusinessDays()
+  };
+  
+  return patterns;
+};
+```
+
+#### Summary of Timezone Best Practices
+
+1. **Use UTC for storage**: Store all recurrence patterns in UTC to avoid timezone-related issues
+2. **Convert for display**: Convert to local timezones only when displaying to users
+3. **Handle DST explicitly**: Be aware of daylight saving time transitions and handle them appropriately
+4. **Validate timezone compatibility**: Ensure recurrence patterns work for all participants
+5. **Use explicit timezones**: Avoid relying on server or system timezone settings
+6. **Test edge cases**: Test recurrence patterns around DST transitions and timezone boundaries
+
 ## API Reference
 
 ### DateTime

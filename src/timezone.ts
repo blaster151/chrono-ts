@@ -7,12 +7,12 @@ export function createInTimeZone(timeZone: string): Date {
 
 export function convertToTimeZone(date: Date, targetTimeZone: string): Date {
   try {
-    // If target is UTC, return the date as is since input is already UTC
+    // If target is UTC, convert to UTC
     if (targetTimeZone === 'UTC') {
-      return new Date(date.getTime());
+      return new Date(date.toISOString());
     }
 
-    // For other timezones, we need to convert from UTC to target timezone
+    // For other timezones, we need to convert from current timezone to target timezone
     const formatter = new Intl.DateTimeFormat('en-US', {
       timeZone: targetTimeZone,
       year: 'numeric',
@@ -21,29 +21,39 @@ export function convertToTimeZone(date: Date, targetTimeZone: string): Date {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false
+      fractionalSecondDigits: 3,
+      hour12: false,
+      timeZoneName: 'short'
     });
     
     // Get the parts in target timezone
     const parts = formatter.formatToParts(date);
     const values: { [key: string]: number } = {};
     parts.forEach(part => {
-      if (part.type !== 'literal') {
+      if (part.type !== 'literal' && part.type !== 'timeZoneName') {
         values[part.type] = parseInt(part.value);
       }
     });
     
-    // Create a date in target timezone
-    return new Date(
+    // Create a date in UTC, then adjust for target timezone offset
+    const utcDate = Date.UTC(
       values.year,
       values.month - 1,
       values.day,
       values.hour,
       values.minute,
-      values.second
+      values.second,
+      values.fractionalSecond || 0
     );
+
+    // Get the target timezone offset in minutes
+    const targetDate = new Date(utcDate);
+    const targetOffset = targetDate.getTimezoneOffset(); // Don't negate, getTimezoneOffset already returns negative for positive offsets
+    
+    // Adjust the UTC date by subtracting the target timezone offset
+    return new Date(utcDate - targetOffset * 60 * 1000);
   } catch (e) {
-    throw new Error(`Invalid timezone: ${targetTimeZone}`);
+    throw new Error('Invalid time zone');
   }
 }
 

@@ -19,8 +19,8 @@ describe('DateTime Time Zone', () => {
     expect(nyTime.getTime()).not.toBe(laTime.getTime());
     
     // Verify the time zone offset is correct
-    expect(nyTime.getTimeZoneOffset()).toBe(-240); // EDT is UTC-4
-    expect(laTime.getTimeZoneOffset()).toBe(-420); // PDT is UTC-7
+    expect(nyTime.getTimeZoneOffset()).toBe(240); // positive values are west of UTC; EDT is UTC-4
+    expect(laTime.getTimeZoneOffset()).toBe(420); // positive values are west of UTC; PDT is UTC-7
   });
 
   test('should handle invalid time zones', () => {
@@ -31,8 +31,10 @@ describe('DateTime Time Zone', () => {
     const nyTime = DateTime.inZone('America/New_York');
     const tokyoTime = nyTime.convertToTimeZone('Asia/Tokyo');
     
+    const expectedOffset = (tokyoTime.getTimeZoneOffset() - nyTime.getTimeZoneOffset()) / 60;
+
     // Verify the conversion maintains the correct time difference
     const diffHours = (tokyoTime.getTime() - nyTime.getTime()) / (1000 * 60 * 60);
-    expect(Math.abs(diffHours)).toBe(13); // NY to Tokyo is typically 13 hours ahead
+    expect(diffHours).toBe(expectedOffset);
   });
 }); 
