@@ -47,7 +47,20 @@ console.log(future.calendar({ locale: 'es' })); // "hoy a las 16:30"
 // Recurrence patterns
 const daily = now.recur(1, TimeUnit.Days);
 const weekly = now.recur(1, TimeUnit.Weeks);
-```
+
+// Natural Language Parsing
+console.log(DateTime.parse("yesterday")); // Yesterday
+console.log(DateTime.parse("tomorrow")); // Tomorrow
+console.log(DateTime.parse("next week")); // Next week
+console.log(DateTime.parse("last week")); // Last week
+console.log(DateTime.parse("next Monday")); // Next Monday
+console.log(DateTime.parse("last Friday")); // Last Friday
+console.log(DateTime.parse("2024-03-19")); // ISO date
+console.log(DateTime.parse("03/19/2024")); // US format
+console.log(DateTime.parse("19/03/2024")); // European format
+
+// Note: Fuzzy expressions like "about 3 days ago" are for OUTPUT only
+// (in fromNow(), toRelative(), etc.) not for input parsing
 
 ## Recurrence Patterns
 
@@ -56,11 +69,11 @@ The recurrence feature allows you to generate sequences of dates based on variou
 ### Basic Usage
 
 ```typescript
-import { DateTime, RelativeUnit } from 'chrono-ts';
+import { DateTime, TimeUnit } from 'chrono-ts';
 
 // Create a daily recurrence starting from today
 const startDate = DateTime.from("2024-03-19");
-const dailyRecurrence = startDate.recur(1, RelativeUnit.Days);
+const dailyRecurrence = startDate.recur(1, TimeUnit.Days);
 
 // Get the next 5 occurrences
 const next5Days = dailyRecurrence.times(5).get();
@@ -68,7 +81,7 @@ const next5Days = dailyRecurrence.times(5).get();
 
 // Recur until a specific date
 const untilDate = DateTime.from("2024-03-25");
-const limitedRecurrence = startDate.recur(1, RelativeUnit.Days).until(untilDate);
+const limitedRecurrence = startDate.recur(1, TimeUnit.Days).until(untilDate);
 const dates = limitedRecurrence.get();
 // Returns dates from 2024-03-19 to 2024-03-25
 ```
@@ -79,7 +92,7 @@ const dates = limitedRecurrence.get();
 ```typescript
 // Every Monday at 9 AM
 const mondayMeetings = DateTime.from("2024-03-18 09:00:00")
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .onWeekday("monday")
   .times(10); // Next 10 meetings
 
@@ -90,7 +103,7 @@ const meetingDates = mondayMeetings.get();
 ```typescript
 // Every business day (Monday-Friday)
 const businessDays = DateTime.from("2024-03-19")
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .onBusinessDays()
   .until("2024-04-19");
 
@@ -101,7 +114,7 @@ const workDays = businessDays.get();
 ```typescript
 // First day of each month
 const monthlyReports = DateTime.from("2024-03-01")
-  .recur(1, RelativeUnit.Months)
+  .recur(1, TimeUnit.Months)
   .onFirstOfMonth()
   .times(12); // Next 12 months
 
@@ -112,7 +125,7 @@ const reportDates = monthlyReports.get();
 ```typescript
 // Every 2 weeks on Tuesday
 const biweeklyMeetings = DateTime.from("2024-03-19")
-  .recur(2, RelativeUnit.Weeks)
+  .recur(2, TimeUnit.Weeks)
   .onWeekday("tuesday")
   .until("2024-12-31");
 
@@ -123,7 +136,7 @@ const meetingSchedule = biweeklyMeetings.get();
 ```typescript
 // Custom filter for specific conditions
 const customRecurrence = DateTime.from("2024-03-19")
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .filter(date => {
     // Only include dates that are not holidays
     const dayOfWeek = date.getDay();
@@ -139,7 +152,7 @@ const customRecurrence = DateTime.from("2024-03-19")
 ```typescript
 // Third Monday of each month
 const thirdMondays = DateTime.from("2024-03-01")
-  .recur(1, RelativeUnit.Months)
+  .recur(1, TimeUnit.Months)
   .onNthWeekdayOfMonth(3, "monday")
   .times(6);
 ```
@@ -148,7 +161,7 @@ const thirdMondays = DateTime.from("2024-03-01")
 ```typescript
 // Last day of each month
 const monthEnds = DateTime.from("2024-03-01")
-  .recur(1, RelativeUnit.Months)
+  .recur(1, TimeUnit.Months)
   .onLastOfMonth()
   .times(12);
 ```
@@ -157,7 +170,7 @@ const monthEnds = DateTime.from("2024-03-01")
 ```typescript
 // Stream dates asynchronously (useful for real-time applications)
 const streamingRecurrence = DateTime.from("2024-03-19")
-  .recur(1, RelativeUnit.Hours)
+  .recur(1, TimeUnit.Hours)
   .asAsyncIterable(1000); // 1 second delay between yields
 
 // Usage in async function
@@ -175,12 +188,12 @@ async function processStreamingDates() {
 
 ```typescript
 // Method 1: Simple parameters
-DateTime.recur(interval: number, unit: RelativeUnit, maxOccurrences?: number)
+DateTime.recur(interval: number, unit: TimeUnit, maxOccurrences?: number)
 
 // Method 2: Options object
 DateTime.recur({
   interval?: number,
-  unit?: RelativeUnit,
+  unit?: TimeUnit,
   maxOccurrences?: number,
   endDate?: DateTime | string,
   filters?: RecurrenceFilter[]
@@ -189,7 +202,7 @@ DateTime.recur({
 
 #### Recurrence Methods
 
-- **`every(interval: number, unit: RelativeUnit)`**: Set the recurrence interval
+- **`every(interval: number, unit: TimeUnit)`**: Set the recurrence interval
 - **`times(maxOccurrences: number)`**: Limit the number of occurrences
 - **`until(endDate: DateTime | string)`**: Set an end date for the recurrence
 - **`filter(filter: RecurrenceFilter)`**: Add a custom filter function
@@ -202,17 +215,18 @@ DateTime.recur({
 - **`get()`**: Get all matching dates as an array
 - **`asAsyncIterable(delayMs?: number, maxOccurrences?: number)`**: Stream dates asynchronously
 
-#### RelativeUnit Values
+#### TimeUnit Values
 
 ```typescript
-enum RelativeUnit {
-  Years = 'y',
-  Months = 'M', 
-  Weeks = 'w',
-  Days = 'd',
-  Hours = 'h',
-  Minutes = 'm',
-  Seconds = 's'
+enum TimeUnit {
+  Milliseconds = 'milliseconds',
+  Seconds = 'seconds',
+  Minutes = 'minutes',
+  Hours = 'hours',
+  Days = 'days',
+  Weeks = 'weeks',
+  Months = 'months',
+  Years = 'years'
 }
 ```
 
@@ -242,7 +256,7 @@ Recurrence patterns inherit the timezone context from the starting DateTime obje
 // Create recurrence in UTC - safest for global applications
 const utcStart = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
 const globalMeetings = utcStart
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .times(10);
 
 // Convert to local timezone for display
@@ -257,7 +271,7 @@ const localTimes = globalMeetings.get().map(date =>
 // Recurrence in local timezone
 const localStart = DateTime.from("2024-03-19 09:00:00"); // Local time
 const localMeetings = localStart
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .times(10);
 
 // This will shift with daylight saving time changes
@@ -271,7 +285,7 @@ const nyStart = DateTime.inZone("America/New_York")
   .from("2024-03-19 09:00:00");
 
 const crossTimezoneMeetings = nyStart
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .times(10);
 
 // Convert to different timezones for participants
@@ -293,7 +307,7 @@ DST transitions can cause unexpected behavior in recurrence patterns:
 // ❌ Problematic: Recurrence during DST transition
 const dstStart = DateTime.from("2024-11-03 02:30:00"); // During DST fallback
 const problematicRecurrence = dstStart
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .times(7);
 
 // This can cause duplicate or missing times during DST transitions
@@ -305,12 +319,12 @@ const problematicRecurrence = dstStart
 // ✅ Solution 1: Use UTC to avoid DST issues
 const utcStart = DateTime.from("2024-11-03T06:30:00Z", true); // 2:30 AM EST
 const safeRecurrence = utcStart
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .times(7);
 
 // ✅ Solution 2: Handle DST transitions explicitly
 const dstAwareRecurrence = DateTime.from("2024-11-03 02:30:00")
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .filter(date => {
     // Skip ambiguous times during DST transitions
     const hour = date.getHours();
@@ -330,7 +344,7 @@ const createRecurrencePattern = (localTime: string, timezone: string) => {
   const localDateTime = DateTime.inZone(timezone).from(localTime);
   const utcDateTime = localDateTime.convertToTimeZone(TimeZone.UTC);
   
-  return utcDateTime.recur(1, RelativeUnit.Weeks);
+  return utcDateTime.recur(1, TimeUnit.Weeks);
 };
 
 // Usage
@@ -345,7 +359,7 @@ const createBusinessHourRecurrence = (startTime: string, timezone: string) => {
   const baseTime = DateTime.inZone(timezone).from(startTime);
   
   return baseTime
-    .recur(1, RelativeUnit.Days)
+    .recur(1, TimeUnit.Days)
     .onBusinessDays()
     .filter(date => {
       const hour = date.getHours();
@@ -383,7 +397,7 @@ const validateTimezoneCompatibility = (
 ```typescript
 // ❌ Problem: Meeting time shifts during DST
 const meeting = DateTime.from("2024-03-10 02:00:00") // Before DST
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .times(30);
 
 // After DST starts, 2:00 AM becomes 3:00 AM
@@ -393,7 +407,7 @@ const meeting = DateTime.from("2024-03-10 02:00:00") // Before DST
 ```typescript
 // ✅ Use UTC or handle DST explicitly
 const meeting = DateTime.from("2024-03-10T07:00:00Z", true) // 2:00 AM EST in UTC
-  .recur(1, RelativeUnit.Days)
+  .recur(1, TimeUnit.Days)
   .times(30);
 ```
 
@@ -404,7 +418,7 @@ const meeting = DateTime.from("2024-03-10T07:00:00Z", true) // 2:00 AM EST in UT
 const start = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
 const end = DateTime.from("2024-12-31 17:00:00"); // Local time
 
-const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
+const recurrence = start.recur(1, TimeUnit.Weeks).until(end);
 // This can cause unexpected behavior due to timezone mismatch
 ```
 
@@ -414,7 +428,7 @@ const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
 const start = DateTime.from("2024-03-19T09:00:00Z", true); // UTC
 const end = DateTime.from("2024-12-31T17:00:00Z", true); // UTC
 
-const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
+const recurrence = start.recur(1, TimeUnit.Weeks).until(end);
 ```
 
 ##### Pitfall 3: Assuming Local Timezone for Global Applications
@@ -422,7 +436,7 @@ const recurrence = start.recur(1, RelativeUnit.Weeks).until(end);
 ```typescript
 // ❌ Problem: Server timezone affects global scheduling
 const globalMeeting = DateTime.now() // Server's local timezone
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .times(10);
 ```
 
@@ -430,7 +444,7 @@ const globalMeeting = DateTime.now() // Server's local timezone
 ```typescript
 // ✅ Use explicit timezone or UTC
 const globalMeeting = DateTime.inZone("UTC").now()
-  .recur(1, RelativeUnit.Weeks)
+  .recur(1, TimeUnit.Weeks)
   .times(10);
 ```
 
@@ -446,7 +460,7 @@ const createGlobalStandup = () => {
     .from("2024-03-19 09:00:00");
   
   const standupPattern = nyStart
-    .recur(1, RelativeUnit.Days)
+    .recur(1, TimeUnit.Days)
     .onBusinessDays()
     .times(20);
   
@@ -470,7 +484,7 @@ const createDSTSafeRecurrence = (hour: number, minute: number) => {
   const utcTime = DateTime.from(`2024-03-19T${hour}:${minute}:00Z`, true);
   
   return utcTime
-    .recur(1, RelativeUnit.Days)
+    .recur(1, TimeUnit.Days)
     .filter(date => {
       // Additional validation if needed
       return true;
@@ -487,19 +501,19 @@ const createTimeframeRecurrence = () => {
     // Morning meetings for US East Coast
     usEast: DateTime.inZone("America/New_York")
       .from("2024-03-19 09:00:00")
-      .recur(1, RelativeUnit.Weeks)
+      .recur(1, TimeUnit.Weeks)
       .onBusinessDays(),
     
     // Afternoon meetings for Europe
     europe: DateTime.inZone("Europe/London")
       .from("2024-03-19 14:00:00")
-      .recur(1, RelativeUnit.Weeks)
+      .recur(1, TimeUnit.Weeks)
       .onBusinessDays(),
     
     // Evening meetings for Asia
     asia: DateTime.inZone("Asia/Tokyo")
       .from("2024-03-19 18:00:00")
-      .recur(1, RelativeUnit.Weeks)
+      .recur(1, TimeUnit.Weeks)
       .onBusinessDays()
   };
   
@@ -515,6 +529,369 @@ const createTimeframeRecurrence = () => {
 4. **Validate timezone compatibility**: Ensure recurrence patterns work for all participants
 5. **Use explicit timezones**: Avoid relying on server or system timezone settings
 6. **Test edge cases**: Test recurrence patterns around DST transitions and timezone boundaries
+
+### Holiday Management
+
+The holiday system allows you to define and manage holidays using natural language descriptions, making it easy to create custom holiday calendars for your organization or region.
+
+#### Getting Started with Built-in Holidays
+
+The library comes with pre-configured holiday calendars for common regions, so you can start using holiday functionality immediately:
+
+```typescript
+import { DateTime, HolidayProvider } from 'chrono-ts';
+
+// Use built-in US Federal Holidays
+const date = DateTime.from("2024-07-04");
+date.isHoliday(); // true - uses default US holidays
+date.getHolidayName(); // "Independence Day"
+
+// Use built-in holidays for other regions
+date.isHoliday({ region: "US" }); // US Federal Holidays
+date.isHoliday({ region: "EU" }); // European Holidays
+date.isHoliday({ region: "JP" }); // Japanese Holidays
+date.isHoliday({ region: "IN" }); // Indian Holidays
+```
+
+#### Custom Holiday Calendars
+
+When you need custom holidays for your organization, you can easily extend or override the defaults:
+
+```typescript
+import { HolidayProvider } from 'chrono-ts';
+
+// US Federal Holidays (built-in) + Company-specific holidays
+const companyHolidays = new HolidayProvider([
+  // Extend with company-specific patterns
+  { name: "Summer Friday", pattern: "every Friday in July and August" },
+  { name: "Company Retreat", pattern: "second Friday in October" },
+  { name: "Year End Shutdown", pattern: "December 24 through December 31" },
+  { name: "Team Building Day", pattern: "first Friday in March" }
+]);
+
+// Use both built-in and custom holidays
+const date = DateTime.from("2024-07-05"); // Day after Independence Day
+date.isHoliday(); // false (not a US Federal holiday)
+date.isHoliday(companyHolidays); // true (Summer Friday)
+```
+
+#### Built-in Holiday Regions
+
+The library includes comprehensive holiday calendars for:
+
+- **US**: Federal holidays (New Year's Day, MLK Day, Presidents' Day, Memorial Day, Independence Day, Labor Day, Columbus Day, Veterans Day, Thanksgiving, Christmas)
+- **EU**: European holidays (New Year's Day, May Day, Christmas, Boxing Day, etc.)
+- **JP**: Japanese holidays (New Year's Day, Coming of Age Day, Golden Week, Obon, etc.)
+- **IN**: Indian holidays (Republic Day, Independence Day, Gandhi Jayanti, etc.)
+- **UK**: UK Bank holidays
+- **CA**: Canadian holidays
+- **AU**: Australian holidays
+
+#### Natural Language Holiday Patterns
+
+Define custom holidays using intuitive, readable patterns:
+
+```typescript
+// US Federal Holidays (already included by default)
+const usHolidays = new HolidayProvider([
+  { name: "New Year's Day", pattern: "January 1" },
+  { name: "Martin Luther King Jr. Day", pattern: "third Monday in January" },
+  { name: "Presidents' Day", pattern: "third Monday in February" },
+  { name: "Memorial Day", pattern: "last Monday in May" },
+  { name: "Independence Day", pattern: "July 4" },
+  { name: "Labor Day", pattern: "first Monday in September" },
+  { name: "Columbus Day", pattern: "second Monday in October" },
+  { name: "Veterans Day", pattern: "November 11" },
+  { name: "Thanksgiving", pattern: "fourth Thursday in November" },
+  { name: "Christmas Day", pattern: "December 25" }
+]);
+
+// Company-Specific Holidays (custom additions)
+const companyHolidays = new HolidayProvider([
+  { name: "Summer Friday", pattern: "every Friday in July and August" },
+  { name: "Company Retreat", pattern: "second Friday in October" },
+  { name: "Year End Shutdown", pattern: "December 24 through December 31" },
+  { name: "Team Building Day", pattern: "first Friday in March" }
+]);
+```
+
+#### Simple Usage Examples
+
+```typescript
+// Check if today is a holiday (uses default US holidays)
+const today = DateTime.now();
+if (today.isHoliday()) {
+  console.log(`Today is ${today.getHolidayName()}!`);
+}
+
+// Business days excluding holidays (uses default US holidays)
+const workDays = DateTime.from("2024-01-01")
+  .recur(1, TimeUnit.Days)
+  .onBusinessDays()
+  .excludeHolidays() // Uses default US holidays
+  .times(20);
+
+// Check holidays in different regions
+const date = DateTime.from("2024-12-25");
+date.isHoliday({ region: "US" }); // true - Christmas
+date.isHoliday({ region: "JP" }); // false - not a Japanese holiday
+date.isHoliday({ region: "EU" }); // true - Christmas in Europe
+```
+
+#### Advanced Customization
+
+When you need more control, you can create fully custom holiday calendars:
+
+```typescript
+// Regional and Cultural Holidays
+const euHolidays = new HolidayProvider([
+  { name: "New Year's Day", pattern: "January 1" },
+  { name: "May Day", pattern: "May 1" },
+  { name: "Christmas Day", pattern: "December 25" },
+  { name: "Boxing Day", pattern: "December 26" }
+]);
+
+// Japanese Holidays
+const japanHolidays = new HolidayProvider([
+  { name: "New Year's Day", pattern: "January 1" },
+  { name: "Coming of Age Day", pattern: "second Monday in January" },
+  { name: "National Foundation Day", pattern: "February 11" },
+  { name: "Golden Week", pattern: "April 29 through May 5" }
+]);
+
+// Indian Holidays
+const indiaHolidays = new HolidayProvider([
+  { name: "Republic Day", pattern: "January 26" },
+  { name: "Independence Day", pattern: "August 15" },
+  { name: "Gandhi Jayanti", pattern: "October 2" }
+]);
+```
+
+#### Integration with DateTime
+
+```typescript
+// Check if a date is a holiday (uses default US holidays)
+const date = DateTime.from("2024-07-04");
+date.isHoliday(); // true
+date.getHolidayName(); // "Independence Day"
+
+// Check with specific region
+date.isHoliday({ region: "US" }); // true
+date.isHoliday({ region: "EU" }); // false
+
+// Check with custom holiday provider
+date.isHoliday(companyHolidays); // false (not a company holiday)
+
+// Get holiday information
+const thanksgiving = DateTime.from("2024-11-28");
+if (thanksgiving.isHoliday()) {
+  console.log(`Today is ${thanksgiving.getHolidayName()}!`);
+  // Output: "Today is Thanksgiving!"
+}
+
+// Check multiple holiday providers
+const isAnyHoliday = date.isHoliday() || date.isHoliday(companyHolidays);
+```
+
+#### Integration with Recurrence Patterns
+
+```typescript
+// Business days excluding default holidays
+const workDays = DateTime.from("2024-01-01")
+  .recur(1, TimeUnit.Days)
+  .onBusinessDays()
+  .excludeHolidays() // Uses default US holidays
+  .times(20);
+
+// Business days excluding custom holidays
+const customWorkDays = DateTime.from("2024-01-01")
+  .recur(1, TimeUnit.Days)
+  .onBusinessDays()
+  .excludeHolidays(companyHolidays)
+  .times(20);
+
+// Only holiday recurrence (default US holidays)
+const holidaySchedule = DateTime.from("2024-01-01")
+  .recur(1, TimeUnit.Days)
+  .onlyHolidays() // Uses default US holidays
+  .until("2024-12-31");
+
+// Custom business logic with holidays
+const deliveryDays = DateTime.from("2024-01-01")
+  .recur(1, TimeUnit.Days)
+  .filter(date => {
+    // Exclude weekends and default holidays
+    return !date.isWeekend() && !date.isHoliday();
+  })
+  .times(50);
+```
+
+#### Advanced Holiday Patterns
+
+##### Observance Rules
+```typescript
+// Holidays that are observed on the next business day if they fall on weekends
+const observedHolidays = new HolidayProvider([
+  { 
+    name: "Christmas", 
+    pattern: "December 25", 
+    observe: "next Monday if falls on weekend" 
+  },
+  { 
+    name: "New Year's Day", 
+    pattern: "January 1", 
+    observe: "next Monday if falls on weekend" 
+  }
+]);
+```
+
+##### Conditional Holidays
+```typescript
+// Elections and other conditional events
+const conditionalHolidays = new HolidayProvider([
+  { 
+    name: "Election Day", 
+    pattern: "first Tuesday in November", 
+    condition: "every 2 years" 
+  },
+  { 
+    name: "Census Day", 
+    pattern: "April 1", 
+    condition: "every 10 years" 
+  }
+]);
+```
+
+##### Custom Business Rules
+```typescript
+// Company-specific patterns
+const customHolidays = new HolidayProvider([
+  // Summer hours (half days on Fridays)
+  { name: "Summer Friday", pattern: "every Friday in July and August" },
+  
+  // Quarterly all-hands meetings
+  { name: "Q1 All-Hands", pattern: "first Friday in April" },
+  { name: "Q2 All-Hands", pattern: "first Friday in July" },
+  { name: "Q3 All-Hands", pattern: "first Friday in October" },
+  { name: "Q4 All-Hands", pattern: "first Friday in January" },
+  
+  // Holiday shutdown
+  { name: "Year End Shutdown", pattern: "December 24 through December 31" }
+]);
+```
+
+#### Holiday Provider API
+
+```typescript
+interface HolidayProvider {
+  // Check if a date is a holiday
+  isHoliday(date: DateTime): boolean;
+  
+  // Get the name of the holiday on a specific date
+  getHolidayName(date: DateTime): string | null;
+  
+  // Get all holidays in a date range
+  getHolidaysInRange(start: DateTime, end: DateTime): Holiday[];
+  
+  // Get the next holiday from a given date
+  getNextHoliday(from: DateTime): Holiday | null;
+  
+  // Get the previous holiday from a given date
+  getPreviousHoliday(from: DateTime): Holiday | null;
+}
+
+interface Holiday {
+  name: string;
+  date: DateTime;
+  pattern: string;
+}
+```
+
+#### Practical Examples
+
+##### 1. Business Day Calculations
+```typescript
+// Calculate business days between two dates, excluding default holidays
+const calculateBusinessDays = (start: DateTime, end: DateTime) => {
+  let businessDays = 0;
+  let current = start;
+  
+  while (current.isBefore(end)) {
+    if (!current.isWeekend() && !current.isHoliday()) { // Uses default US holidays
+      businessDays++;
+    }
+    current = current.add(1, TimeUnit.Days);
+  }
+  
+  return businessDays;
+};
+
+// Usage
+const startDate = DateTime.from("2024-01-01");
+const endDate = DateTime.from("2024-01-31");
+const businessDays = calculateBusinessDays(startDate, endDate);
+console.log(`Business days: ${businessDays}`);
+```
+
+##### 2. Holiday-Aware Scheduling
+```typescript
+// Schedule meetings only on business days (excluding default holidays)
+const scheduleMeetings = (startDate: DateTime, count: number) => {
+  return startDate
+    .recur(1, TimeUnit.Days)
+    .filter(date => {
+      return !date.isWeekend() && !date.isHoliday(); // Uses default US holidays
+    })
+    .times(count);
+};
+
+// Usage
+const meetings = scheduleMeetings(DateTime.from("2024-01-01"), 10);
+```
+
+##### 3. Multi-Region Holiday Management
+```typescript
+// Handle holidays for a global team using built-in regions
+const isGlobalHoliday = (date: DateTime, regions: string[]) => {
+  return regions.some(region => 
+    date.isHoliday({ region })
+  );
+};
+
+// Usage
+const date = DateTime.from("2024-12-25");
+const isHoliday = isGlobalHoliday(date, ["US", "EU", "UK"]);
+// true - Christmas is a holiday in US, EU, and UK
+```
+
+##### 4. Holiday Calendar Generation
+```typescript
+// Generate a holiday calendar for the year (using default US holidays)
+const generateHolidayCalendar = (year: number) => {
+  const start = DateTime.from(`${year}-01-01`);
+  const end = DateTime.from(`${year}-12-31`);
+  
+  // Get all US Federal holidays for the year
+  return HolidayProvider.getDefault().getHolidaysInRange(start, end);
+};
+
+// Usage
+const calendar2024 = generateHolidayCalendar(2024);
+calendar2024.forEach(holiday => {
+  console.log(`${holiday.date.format('YYYY-MM-DD')}: ${holiday.name}`);
+});
+```
+
+#### Best Practices for Holiday Management
+
+1. **Start with defaults**: Use built-in holiday calendars for common regions
+2. **Extend when needed**: Add custom holidays only when necessary
+3. **Use descriptive names**: Make holiday names clear and meaningful
+4. **Group related holidays**: Use regions or categories to organize holidays
+5. **Handle observance rules**: Consider how holidays are observed when they fall on weekends
+6. **Test edge cases**: Verify holiday calculations around year boundaries and leap years
+7. **Document custom patterns**: Explain any company-specific or regional holiday rules
+8. **Consider timezones**: Ensure holiday calculations work correctly across timezones
 
 ## API Reference
 
@@ -555,6 +932,60 @@ enum TimeUnit {
   Years = "years"
 }
 ```
+
+### Configuration
+
+The library supports global configuration for parsing and formatting behavior:
+
+```typescript
+import { DateTimeConfig } from 'chrono-ts';
+
+// Configure global settings
+DateTimeConfig.instance.updateConfig({
+  parseMode: 'loose',        // 'loose' | 'strict'
+  defaultTimeZone: 'UTC',    // 'UTC' | 'local'
+  locale: 'en-US'           // Locale for formatting
+});
+```
+
+#### Parse Modes
+
+- **`'loose'` (default)**: 
+  - **Input parsing**: Accepts natural language like "yesterday", "next monday"
+  - **Output formatting**: Uses natural language like "yesterday", "tomorrow", "next month"
+  
+- **`'strict'`**: 
+  - **Input parsing**: Only accepts standard date formats (ISO, SQL, etc.)
+  - **Output formatting**: Always uses numeric formats like "1 day ago", "2 months ago"
+
+#### Examples
+
+```typescript
+// Loose mode (default)
+DateTime.now().fromNow(); // "a few seconds ago" or "yesterday"
+
+// Strict mode
+DateTimeConfig.instance.updateConfig({ parseMode: 'strict' });
+DateTime.now().fromNow(); // "1 day ago" (always numeric)
+
+// Per-call override
+DateTime.now().fromNow({ strict: true }); // "1 day ago"
+DateTime.now().fromNow({ strict: false }); // "yesterday"
+```
+
+### Legacy Compatibility
+
+For backward compatibility, `RelativeUnit` is still available as an alias for `TimeUnit`:
+
+```typescript
+import { RelativeUnit } from 'chrono-ts';
+
+// These are equivalent:
+DateTime.now().recur(1, TimeUnit.Days);
+DateTime.now().recur(1, RelativeUnit.Days); // Legacy alias
+```
+
+> **Note**: `RelativeUnit` will be removed in a future version. Use `TimeUnit` for new code.
 
 ## UTC Inference Rule
 
