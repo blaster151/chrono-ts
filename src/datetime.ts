@@ -1669,8 +1669,11 @@ export class DateTime {
     return this.date > other.date;
   }
 
-  equals(other: DateTime): boolean {
-    return this.isSame(other);
+  /**
+   * Check if this DateTime equals another DateTime
+   */
+  isEqual(other: DateTime): boolean {
+    return this.date.getTime() === other.date.getTime() && this.isUTC === other.isUTC;
   }
 
   // ✅ Get date components

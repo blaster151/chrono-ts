@@ -53,7 +53,7 @@ export {
 } from './timezone';
 
 // Holiday utilities
-export { isHolidayDate, getHolidayName } from './holidays';
+export { isHoliday, getHolidayName } from './holidays';
 
 // Utility functions
 export { isValidDate, parseDate, cloneDate } from './utils'; 

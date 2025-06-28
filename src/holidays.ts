@@ -62,7 +62,10 @@ export const holidays: Holiday[] = [
   { name: "Hanukkah End", date: "2024-01-02", type: "floating", region: "IL" }
 ];
 
-export function isHolidayDate(dateStr: string, regions: HolidayRegion[]): boolean {
+/**
+ * Check if a date string represents a holiday in the specified regions
+ */
+export function isHoliday(dateStr: string, regions: HolidayRegion[]): boolean {
   return holidays.some(holiday => 
     regions.includes(holiday.region) && holiday.date === dateStr
   );
