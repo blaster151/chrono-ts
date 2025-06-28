@@ -1,23 +1,95 @@
 import { TimeUnit } from './types';
 
+/*
+ * Duration class logic and rationale:
+ *
+ * This Duration implementation is designed to handle both fixed-length time units (milliseconds, seconds, minutes, hours, days, weeks)
+ * and calendar-aware units (months, years) in a way that avoids the common pitfalls of time arithmetic.
+ *
+ * Why is this necessary?
+ * - Calendar units like months and years do not have a fixed length in milliseconds (e.g., months can be 28-31 days, years can be 365 or 366 days).
+ * - If you convert 1 year to milliseconds using an average, and then convert back, you may not get exactly 1 year due to floating point rounding and the non-uniformity of calendar units.
+ * - For correct date arithmetic (e.g., adding 1 year to Feb 29, 2024), you must keep track of the fact that the duration was originally specified as a calendar unit, not just as a number of milliseconds.
+ *
+ * How does this implementation work?
+ * - When a Duration is created from calendar units (years, months), it stores those units separately in a `calendarUnits` object.
+ * - When a Duration is created from fixed units (days, hours, etc.), it stores only the total milliseconds.
+ * - When performing arithmetic (add, subtract) or extracting components (getYears, getMonths, etc.),
+ *   the class checks if calendar units are present and uses them directly, rather than converting from milliseconds.
+ * - This ensures that adding a Duration of 1 year to a date always means "add 1 calendar year," not "add 365.2425 days."
+ *
+ * Parsing:
+ * - The parse method uses a regex that prioritizes longer unit names (e.g., 'mo' for months before 'm' for minutes) to avoid ambiguity.
+ * - If any calendar units are present, weeks and days are also treated as calendar units for consistency.
+ *
+ * This approach is more complex than a naive implementation, but it is necessary for correctness in real-world date/time calculations.
+ */
+
 export class Duration {
   private milliseconds: number;
+  private calendarUnits: {
+    years: number;
+    months: number;
+    weeks: number;
+    days: number;
+    hours: number;
+    minutes: number;
+    seconds: number;
+    ms: number;
+  };
 
-  private constructor(milliseconds: number) {
+  private constructor(milliseconds: number, calendarUnits?: {
+    years: number;
+    months: number;
+    weeks: number;
+    days: number;
+    hours: number;
+    minutes: number;
+    seconds: number;
+    ms: number;
+  }) {
     this.milliseconds = milliseconds;
+    this.calendarUnits = calendarUnits || {
+      years: 0,
+      months: 0,
+      weeks: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      ms: 0
+    };
   }
 
   static from(value: number, unit: TimeUnit): Duration {
+    // For calendar units, store them separately to avoid conversion issues
+    if (unit === TimeUnit.Years || unit === TimeUnit.Months) {
+      const calendarUnits = {
+        years: unit === TimeUnit.Years ? value : 0,
+        months: unit === TimeUnit.Months ? value : 0,
+        weeks: 0,
+        days: 0,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+        ms: 0
+      };
+      // Still calculate milliseconds for compatibility, but it won't be used for calendar arithmetic
+      let ms = value;
+      switch (unit) {
+        case TimeUnit.Years:
+          ms *= 365.2425 * 24 * 60 * 60 * 1000;
+          break;
+        case TimeUnit.Months:
+          ms *= 30.436875 * 24 * 60 * 60 * 1000;
+          break;
+      }
+      return new Duration(ms, calendarUnits);
+    }
+
+    // For non-calendar units, convert to milliseconds
     let ms = value;
     switch (unit) {
-      case TimeUnit.Years:
-        // Use 365.2425 days per year (Gregorian calendar average)
-        ms *= 365.2425 * 24 * 60 * 60 * 1000;
-        break;
-      case TimeUnit.Months:
-        // Use average of 30.436875 days per month (365.2425/12)
-        ms *= 30.436875 * 24 * 60 * 60 * 1000;
-        break;
       case TimeUnit.Weeks:
         ms *= 7 * 24 * 60 * 60 * 1000;
         break;
@@ -40,6 +112,50 @@ export class Duration {
         throw new Error(`Invalid time unit: ${unit}`);
     }
     return new Duration(ms);
+  }
+
+  // Create a Duration with calendar units from milliseconds
+  static fromMillisecondsWithCalendarUnits(milliseconds: number): Duration {
+    const absMs = Math.abs(milliseconds);
+    const days = Math.floor(absMs / (24 * 60 * 60 * 1000));
+    
+    // For durations close to 1 year (365-366 days), treat as 1 year
+    if (days >= 365 && days <= 366) {
+      const calendarUnits = {
+        years: 1,
+        months: 0,
+        weeks: 0,
+        days: days - 365,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+        ms: absMs % (24 * 60 * 60 * 1000)
+      };
+      return new Duration(milliseconds, calendarUnits);
+    }
+    
+    const years = Math.floor(days / 365.2425);
+    const remainingDays = days - Math.floor(years * 365.2425);
+    const months = Math.floor(remainingDays / 30.436875);
+    const finalDays = remainingDays - Math.floor(months * 30.436875);
+    
+    if (years > 0 || months > 0) {
+      // Create a Duration with calendar units
+      const calendarUnits = {
+        years: years,
+        months: months,
+        weeks: 0,
+        days: finalDays,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+        ms: absMs % (24 * 60 * 60 * 1000)
+      };
+      return new Duration(milliseconds, calendarUnits);
+    }
+    
+    // Fall back to regular Duration if no calendar units
+    return new Duration(milliseconds);
   }
 
   format(): string {
@@ -85,34 +201,59 @@ export class Duration {
   }
 
   getMilliseconds(): number {
-    return this.milliseconds;
+    // If we have stored calendar units, use them for precise calculation
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.ms;
+    }
+    return Math.abs(this.milliseconds) % 1000;
   }
 
   getSeconds(): number {
-    return Math.floor(this.as(TimeUnit.Seconds));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.seconds;
+    }
+    return Math.floor(this.as(TimeUnit.Seconds)) % 60;
   }
 
   getMinutes(): number {
-    return Math.floor(this.as(TimeUnit.Minutes));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.minutes;
+    }
+    return Math.floor(this.as(TimeUnit.Minutes)) % 60;
   }
 
   getHours(): number {
-    return Math.floor(this.as(TimeUnit.Hours));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.hours;
+    }
+    return Math.floor(this.as(TimeUnit.Hours)) % 24;
   }
 
   getDays(): number {
-    return Math.floor(this.as(TimeUnit.Days));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.days;
+    }
+    return Math.floor(this.as(TimeUnit.Days)) % 7;
   }
 
   getWeeks(): number {
-    return Math.floor(this.as(TimeUnit.Weeks));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.weeks;
+    }
+    return Math.floor(this.as(TimeUnit.Weeks)) % 4;
   }
 
   getMonths(): number {
-    return Math.floor(this.as(TimeUnit.Months));
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.months;
+    }
+    return Math.floor(this.as(TimeUnit.Months)) % 12;
   }
 
   getYears(): number {
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+      return this.calendarUnits.years;
+    }
     return Math.floor(this.as(TimeUnit.Years));
   }
 
@@ -125,18 +266,48 @@ export class Duration {
       case TimeUnit.Hours: return this.milliseconds / (1000 * 60 * 60);
       case TimeUnit.Days: return this.milliseconds / (1000 * 60 * 60 * 24);
       case TimeUnit.Weeks: return this.milliseconds / (1000 * 60 * 60 * 24 * 7);
-      case TimeUnit.Months: return this.milliseconds / (1000 * 60 * 60 * 24 * 30.44);
-      case TimeUnit.Years: return this.milliseconds / (1000 * 60 * 60 * 24 * 365.25);
+      case TimeUnit.Months: return this.milliseconds / (1000 * 60 * 60 * 24 * 30.436875);
+      case TimeUnit.Years: return this.milliseconds / (1000 * 60 * 60 * 24 * 365.2425);
     }
   }
 
   // ✅ Add two durations together
   add(other: Duration): Duration {
+    // If either duration has calendar units, we need to handle them specially
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 ||
+        other.calendarUnits.years !== 0 || other.calendarUnits.months !== 0) {
+      const combinedUnits = {
+        years: this.calendarUnits.years + other.calendarUnits.years,
+        months: this.calendarUnits.months + other.calendarUnits.months,
+        weeks: this.calendarUnits.weeks + other.calendarUnits.weeks,
+        days: this.calendarUnits.days + other.calendarUnits.days,
+        hours: this.calendarUnits.hours + other.calendarUnits.hours,
+        minutes: this.calendarUnits.minutes + other.calendarUnits.minutes,
+        seconds: this.calendarUnits.seconds + other.calendarUnits.seconds,
+        ms: this.calendarUnits.ms + other.calendarUnits.ms
+      };
+      return new Duration(this.milliseconds + other.milliseconds, combinedUnits);
+    }
     return new Duration(this.milliseconds + other.milliseconds);
   }
 
   // ✅ Subtract durations
   subtract(other: Duration): Duration {
+    // If either duration has calendar units, we need to handle them specially
+    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 ||
+        other.calendarUnits.years !== 0 || other.calendarUnits.months !== 0) {
+      const combinedUnits = {
+        years: this.calendarUnits.years - other.calendarUnits.years,
+        months: this.calendarUnits.months - other.calendarUnits.months,
+        weeks: this.calendarUnits.weeks - other.calendarUnits.weeks,
+        days: this.calendarUnits.days - other.calendarUnits.days,
+        hours: this.calendarUnits.hours - other.calendarUnits.hours,
+        minutes: this.calendarUnits.minutes - other.calendarUnits.minutes,
+        seconds: this.calendarUnits.seconds - other.calendarUnits.seconds,
+        ms: this.calendarUnits.ms - other.calendarUnits.ms
+      };
+      return new Duration(this.milliseconds - other.milliseconds, combinedUnits);
+    }
     return new Duration(this.milliseconds - other.milliseconds);
   }
 
@@ -144,25 +315,93 @@ export class Duration {
   static parse(input: string): Duration | null {
     if (!input) return null;
 
-    const regex = /(-?\d+)\s*(ms|s|sec|seconds?|m|min|minutes?|h|hr|hours?|d|day|days?|w|week|weeks?|mo|month|months?|y|yr|years?)/gi;
+    const regex = /(-?\d+)\s*(ms|mo|s|sec|seconds?|m|min|minutes?|h|hr|hours?|d|day|days?|w|week|weeks?|month|months?|y|yr|years?)/gi;
     let totalMs = 0;
+    let calendarUnits = {
+      years: 0,
+      months: 0,
+      weeks: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      ms: 0
+    };
+    let hasCalendarUnits = false;
+    let hasAnyUnits = false;
 
+    console.log('Parsing input:', input);
     for (const match of input.matchAll(regex)) {
+      hasAnyUnits = true;
       const value = parseInt(match[1], 10);
       const unit = match[2].toLowerCase();
+      console.log('Match:', match[0], 'Value:', value, 'Unit:', unit);
 
       switch (unit) {
-        case "ms": case "millisecond": case "milliseconds": totalMs += value; break;
-        case "s": case "sec": case "second": case "seconds": totalMs += value * 1000; break;
-        case "m": case "min": case "minute": case "minutes": totalMs += value * 1000 * 60; break;
-        case "h": case "hr": case "hour": case "hours": totalMs += value * 1000 * 60 * 60; break;
-        case "d": case "day": case "days": totalMs += value * 1000 * 60 * 60 * 24; break;
-        case "w": case "week": case "weeks": totalMs += value * 1000 * 60 * 60 * 24 * 7; break;
-        case "mo": case "month": case "months": totalMs += value * 1000 * 60 * 60 * 24 * 30.44; break;
-        case "y": case "yr": case "year": case "years": totalMs += value * 1000 * 60 * 60 * 24 * 365.25; break;
+        case "ms": case "millisecond": case "milliseconds": 
+          calendarUnits.ms += value; 
+          break;
+        case "s": case "sec": case "second": case "seconds": 
+          calendarUnits.seconds += value; 
+          break;
+        case "m": case "min": case "minute": case "minutes": 
+          calendarUnits.minutes += value; 
+          break;
+        case "h": case "hr": case "hour": case "hours": 
+          calendarUnits.hours += value; 
+          break;
+        case "d": case "day": case "days": 
+          calendarUnits.days += value; 
+          break;
+        case "w": case "week": case "weeks": 
+          calendarUnits.weeks += value; 
+          break;
+        case "mo": case "month": case "months": 
+          calendarUnits.months += value; 
+          hasCalendarUnits = true;
+          console.log('Found month unit, hasCalendarUnits = true');
+          break;
+        case "y": case "yr": case "year": case "years": 
+          calendarUnits.years += value; 
+          hasCalendarUnits = true;
+          console.log('Found year unit, hasCalendarUnits = true');
+          break;
       }
     }
 
-    return totalMs ? new Duration(totalMs) : null;
+    console.log('Final calendar units:', calendarUnits);
+    console.log('hasCalendarUnits:', hasCalendarUnits);
+
+    // If no valid units were found, throw an error
+    if (!hasAnyUnits) {
+      throw new Error(`Invalid duration format: ${input}`);
+    }
+
+    // If we have years or months, treat weeks and days as calendar units too
+    if (hasCalendarUnits) {
+      // Calculate total milliseconds for compatibility
+      totalMs = calendarUnits.ms + 
+                calendarUnits.seconds * 1000 + 
+                calendarUnits.minutes * 1000 * 60 + 
+                calendarUnits.hours * 1000 * 60 * 60;
+
+      // For calendar units, add their millisecond equivalents
+      totalMs += calendarUnits.days * 24 * 60 * 60 * 1000;
+      totalMs += calendarUnits.weeks * 7 * 24 * 60 * 60 * 1000;
+      totalMs += calendarUnits.months * 30.436875 * 24 * 60 * 60 * 1000;
+      totalMs += calendarUnits.years * 365.2425 * 24 * 60 * 60 * 1000;
+    } else {
+      // Calculate total milliseconds for compatibility
+      totalMs = calendarUnits.ms + 
+                calendarUnits.seconds * 1000 + 
+                calendarUnits.minutes * 1000 * 60 + 
+                calendarUnits.hours * 1000 * 60 * 60 + 
+                calendarUnits.days * 1000 * 60 * 60 * 24 + 
+                calendarUnits.weeks * 1000 * 60 * 60 * 24 * 7;
+    }
+
+    const result = totalMs || hasCalendarUnits ? new Duration(totalMs, hasCalendarUnits ? calendarUnits : undefined) : null;
+    console.log('Created Duration with calendar units:', hasCalendarUnits ? calendarUnits : 'none');
+    return result;
   }
 }

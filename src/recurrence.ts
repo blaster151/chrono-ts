@@ -110,9 +110,7 @@ export class Recurrence {
    */
   public onFirstOfMonth(): Recurrence {
     return this.filter(date => {
-      const dateStr = date.format("YYYY-MM-DD");
-      const dayOfMonth = parseInt(dateStr.split("-")[2], 10);
-      return dayOfMonth === 1;
+      return date.getDate() === 1;
     });
   }
 
@@ -122,9 +120,7 @@ export class Recurrence {
   public onLastOfMonth(): Recurrence {
     return this.filter(date => {
       const nextDay = date.add(1, TimeUnit.Days);
-      const dateStr = date.format("YYYY-MM-DD");
-      const nextDateStr = nextDay.format("YYYY-MM-DD");
-      return nextDateStr.split("-")[2] === "01";
+      return nextDay.getDate() === 1; // If next day is 1st, current day is last
     });
   }
 
@@ -147,11 +143,12 @@ export class Recurrence {
       let count = 0;
       let current = firstOfMonth;
       
-      while (current.getMonth() === dt.getMonth()) {
+      // Iterate through the month to find the nth occurrence
+      while (current.getMonth() === dt.getMonth() && current.getYear() === dt.getYear()) {
         if (current.getDay() === day) {
           count++;
-          if (count === n && current.format('YYYY-MM-DD') === dt.format('YYYY-MM-DD')) {
-            return true;
+          if (count === n) {
+            return current.format('YYYY-MM-DD') === dt.format('YYYY-MM-DD');
           }
         }
         current = current.add(1, TimeUnit.Days);
@@ -171,6 +168,8 @@ export class Recurrence {
 
     const results: DateTime[] = [];
     let current = this.startDate;
+    let iterationCount = 0;
+    const MAX_ITERATIONS = 10000; // Safety limit to prevent infinite loops
 
     // Check if start date meets filters
     if (this.filters.every(filter => filter(current))) {
@@ -178,13 +177,18 @@ export class Recurrence {
     }
 
     while ((!this.maxOccurrences || results.length < this.maxOccurrences) && 
-           (!this.endDate || current.isBefore(this.endDate))) {
+           (!this.endDate || current.isBefore(this.endDate)) &&
+           iterationCount < MAX_ITERATIONS) {
+      
+      iterationCount++;
+      
       // Add interval and normalize to midnight in local timezone
       const nextDate = current.add(this.interval, this.unit).startOf('day');
       
       // Skip if the date hasn't changed (due to timezone conversion)
       if (nextDate.format('YYYY-MM-DD') === current.format('YYYY-MM-DD')) {
-        current = nextDate;
+        // Force advance by at least one day to prevent infinite loop
+        current = current.add(1, TimeUnit.Days);
         continue;
       }
       
@@ -194,6 +198,11 @@ export class Recurrence {
       if (this.filters.every(filter => filter(current))) {
         results.push(current);
       }
+    }
+
+    // If we hit the max iterations, log a warning
+    if (iterationCount >= MAX_ITERATIONS) {
+      console.warn(`Recurrence.get() hit maximum iterations (${MAX_ITERATIONS}). This may indicate an infinite loop.`);
     }
 
     return results;

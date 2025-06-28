@@ -136,7 +136,8 @@ function parseWithFormat(input: string, format: typeof SQL_FORMATS[0]): DateTime
   if (match) {
     const date = format.converter(match);
     if (!isNaN(date.getTime())) {
-      return DateTime.from(date);
+      const result = DateTime.from(date);
+      return result || null;
     }
   }
   
@@ -151,10 +152,57 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
   if (strict) {
     const knownFormats = [
       /^\d{4}-\d{2}-\d{2}$/, // YYYY-MM-DD
-      /^\d{2}\/\d{2}\/\d{4}$/, // MM/DD/YYYY
+      /^\d{2}\/\d{2}\/\d{4}$/, // MM/DD/YYYY or DD/MM/YYYY
       /^\d{4}\/\d{2}\/\d{2}$/ // YYYY/MM/DD
     ];
     if (!knownFormats.some((regex) => regex.test(input))) return null;
+  }
+
+  // Handle YYYY-MM-DD as UTC (fix leap year parsing)
+  const ymdMatch = input.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10) - 1;
+    const day = parseInt(ymdMatch[3], 10);
+    const date = new Date(Date.UTC(year, month, day));
+    if (!isNaN(date.getTime())) {
+      const result = DateTime.from(date);
+      return result || null;
+    }
+    return null;
+  }
+
+  // Handle date formats with slashes (MM/DD/YYYY or DD/MM/YYYY)
+  const slashDateMatch = input.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (slashDateMatch) {
+    const first = parseInt(slashDateMatch[1]);
+    const second = parseInt(slashDateMatch[2]);
+    const year = parseInt(slashDateMatch[3]);
+    
+    let month: number, day: number;
+    
+    // Determine if it's MM/DD/YYYY or DD/MM/YYYY
+    if (first >= 1 && first <= 12 && second >= 1 && second <= 31) {
+      // Could be either format, but MM/DD/YYYY is more common in US context
+      // Let's try MM/DD/YYYY first
+      month = first - 1; // JS months are 0-based
+      day = second;
+    } else if (second >= 1 && second <= 12 && first >= 1 && first <= 31) {
+      // This is definitely DD/MM/YYYY
+      month = second - 1; // JS months are 0-based
+      day = first;
+    } else {
+      // Invalid date
+      return null;
+    }
+    
+    // Validate the date
+    const date = new Date(year, month, day);
+    if (!isNaN(date.getTime())) {
+      const result = DateTime.from(date);
+      return result || null;
+    }
+    return null;
   }
 
   // Handle weekday references
@@ -210,7 +258,9 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
 export function parseISO(isoString: string): DateTime | null {
   try {
     const date = new Date(isoString);
-    return isNaN(date.getTime()) ? null : DateTime.from(date);
+    if (isNaN(date.getTime())) return null;
+    const result = DateTime.from(date);
+    return result || null;
   } catch {
     return null;
   }
@@ -219,7 +269,9 @@ export function parseISO(isoString: string): DateTime | null {
 export function parseRFC2822(rfc2822String: string): DateTime | null {
   try {
     const date = new Date(rfc2822String);
-    return isNaN(date.getTime()) ? null : DateTime.from(date);
+    if (isNaN(date.getTime())) return null;
+    const result = DateTime.from(date);
+    return result || null;
   } catch {
     return null;
   }

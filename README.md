@@ -146,6 +146,140 @@ const customRecurrence = DateTime.from("2024-03-19")
   .times(20);
 ```
 
+### Advanced Recurrence Patterns
+
+#### Multi-Condition Recurrence with Specific Weekday and Time
+
+Schedule events that recur on a specific weekday but also at specific times of day:
+
+```typescript
+// Every Monday at 10 AM, but skip if it's a public holiday
+const mondayMeetingsAt10 = DateTime.from("2024-03-01 10:00:00")
+  .recur(1, TimeUnit.Weeks)
+  .onWeekday("monday")
+  .filter(date => !date.isHoliday()) // Skip public holidays
+  .times(12); // Next 12 meetings
+
+// Every Tuesday and Thursday at 2 PM, business hours only
+const afternoonMeetings = DateTime.from("2024-03-01 14:00:00")
+  .recur(1, TimeUnit.Days)
+  .filter(date => {
+    const day = date.getDay();
+    const hour = date.getHours();
+    const isHoliday = date.isHoliday();
+    
+    // Tuesday (2) or Thursday (4), during business hours, not a holiday
+    return (day === 2 || day === 4) && 
+           hour >= 9 && hour < 17 && 
+           !isHoliday;
+  })
+  .times(20);
+```
+
+#### Overlapping Recurrences
+
+Create recurrence patterns that are constrained to specific time periods:
+
+```typescript
+// Every week, but only during the semester months: January - May
+const semesterWeeks = DateTime.from("2024-01-15")
+  .recur(1, TimeUnit.Weeks)
+  .filter(date => {
+    const month = date.getMonth(); // 0-based (0 = January)
+    return month >= 0 && month <= 4; // January to May
+  })
+  .onWeekday("monday")
+  .times(16); // 16 weeks in the semester
+
+// Summer camp sessions: June - August, Monday starts
+const summerCamp = DateTime.from("2024-06-01")
+  .recur(1, TimeUnit.Weeks)
+  .filter(date => {
+    const month = date.getMonth();
+    return month >= 5 && month <= 7; // June (5) to August (7)
+  })
+  .onWeekday("monday")
+  .times(12);
+```
+
+#### Chained Filters with Multiple Conditions
+
+Combine multiple filters for complex business logic:
+
+```typescript
+// Every Monday at 9 AM, but excluding public holidays and work hours outside of 9-5
+const workMondayMeetings = DateTime.from("2024-03-01 09:00:00")
+  .recur(1, TimeUnit.Weeks)
+  .onWeekday("monday")
+  .filter(date => {
+    const isHoliday = date.isHoliday();
+    const hour = date.getHours();
+    return !isHoliday && hour >= 9 && hour < 17;
+  })
+  .times(10);
+
+// Multi-region holiday exclusion
+const globalMeetings = DateTime.from("2024-03-01 14:00:00")
+  .recur(1, TimeUnit.Weeks)
+  .onWeekday("wednesday")
+  .filter(date => {
+    const isUSHoliday = date.isHoliday({ region: "US" });
+    const isEUHoliday = date.isHoliday({ region: "EU" });
+    const hour = date.getHours();
+    return !isUSHoliday && !isEUHoliday && hour >= 9 && hour < 17;
+  })
+  .times(10);
+```
+
+#### Academic Calendar with Breaks
+
+Complex scheduling for educational institutions:
+
+```typescript
+// Academic year with semester breaks
+const academicYear = DateTime.from("2024-09-01")
+  .recur(1, TimeUnit.Weeks)
+  .filter(date => {
+    const month = date.getMonth();
+    
+    // Fall semester: September - December
+    if (month >= 8 && month <= 11) {
+      // Exclude Thanksgiving week (4th Thursday in November)
+      if (month === 10) { // November
+        const thanksgivingWeek = date.weekNumber();
+        const fourthThursday = DateTime.from("2024-11-01")
+          .recur(1, TimeUnit.Weeks)
+          .onNthWeekdayOfMonth(4, "thursday")
+          .times(1)
+          .get()[0];
+        const thanksgivingWeekNum = fourthThursday.weekNumber();
+        
+        if (date.weekNumber() === thanksgivingWeekNum) {
+          return false; // Skip Thanksgiving week
+        }
+      }
+      return true;
+    }
+    
+    // Spring semester: January - May
+    if (month >= 0 && month <= 4) {
+      // Exclude Spring Break (typically March)
+      if (month === 2) { // March
+        const weekNum = date.weekNumber();
+        // Assume Spring Break is week 10-11 of the year
+        if (weekNum >= 10 && weekNum <= 11) {
+          return false; // Skip Spring Break
+        }
+      }
+      return true;
+    }
+    
+    return false; // Summer break
+  })
+  .onWeekday("monday")
+  .times(32); // Full academic year
+```
+
 ### Advanced Patterns
 
 #### Nth Weekday of Month
@@ -892,6 +1026,203 @@ calendar2024.forEach(holiday => {
 6. **Test edge cases**: Verify holiday calculations around year boundaries and leap years
 7. **Document custom patterns**: Explain any company-specific or regional holiday rules
 8. **Consider timezones**: Ensure holiday calculations work correctly across timezones
+
+## Duration Management
+
+The Duration class provides first-class duration objects that can be used for time calculations, similar to Moment.js. You can create durations, perform arithmetic with them, and use them directly with DateTime objects.
+
+### Basic Duration Usage
+
+```typescript
+import { Duration, TimeUnit } from 'chrono-ts';
+
+// Create Duration objects
+const twoHours = Duration.from(2, TimeUnit.Hours);
+const threeDays = Duration.from(3, TimeUnit.Days);
+const thirtyMinutes = Duration.from(30, TimeUnit.Minutes);
+
+// Use Duration with DateTime (like Moment.js)
+const date = DateTime.from("2024-03-19T12:00:00");
+const newDate = date.add(twoHours); // Adds 2 hours
+const earlierDate = date.subtract(threeDays); // Subtracts 3 days
+
+// Parse Duration from string
+const parsedDuration = Duration.parse("2h 30m"); // 2 hours 30 minutes
+const complexDuration = Duration.parse("1d 3h 15m"); // 1 day 3 hours 15 minutes
+```
+
+### Duration Arithmetic
+
+```typescript
+// Add durations together
+const workDay = Duration.from(8, TimeUnit.Hours);
+const lunchBreak = Duration.from(1, TimeUnit.Hours);
+const actualWorkTime = workDay.subtract(lunchBreak); // 7 hours
+
+// Complex calculations
+const projectDuration = Duration.from(2, TimeUnit.Weeks);
+const weekendBreak = Duration.from(2, TimeUnit.Days);
+const workDaysOnly = projectDuration.subtract(weekendBreak);
+
+// Duration arithmetic
+const duration1 = Duration.from(1, TimeUnit.Hours);
+const duration2 = Duration.from(30, TimeUnit.Minutes);
+const total = duration1.add(duration2); // 1 hour 30 minutes
+```
+
+### Duration Formatting and Conversion
+
+```typescript
+// Format duration as human-readable string
+const duration = Duration.from(2, TimeUnit.Hours);
+console.log(duration.format()); // "2 hours"
+
+const complexDuration = Duration.from(1, TimeUnit.Days);
+console.log(complexDuration.format()); // "1 day"
+
+// Convert to different units
+const oneDay = Duration.from(1, TimeUnit.Days);
+console.log(oneDay.as(TimeUnit.Hours)); // 24
+console.log(oneDay.as(TimeUnit.Minutes)); // 1440
+console.log(oneDay.as(TimeUnit.Seconds)); // 86400
+
+// Get specific components
+const duration = Duration.from(2, TimeUnit.Hours);
+console.log(duration.getHours()); // 2
+console.log(duration.getMinutes()); // 0
+console.log(duration.getSeconds()); // 0
+```
+
+### Practical Examples
+
+#### Work Schedule Calculations
+
+```typescript
+// Calculate work schedule with breaks
+const startTime = DateTime.from("2024-03-19T09:00:00");
+const workDay = Duration.from(8, TimeUnit.Hours);
+const lunchBreak = Duration.from(1, TimeUnit.Hours);
+const coffeeBreak = Duration.from(15, TimeUnit.Minutes);
+
+const endTime = startTime
+  .add(workDay)
+  .add(coffeeBreak)
+  .add(lunchBreak);
+
+console.log(endTime.format('HH:mm')); // "18:15"
+```
+
+#### Project Timeline Management
+
+```typescript
+// Calculate project milestones
+const projectStart = DateTime.from("2024-03-19");
+const developmentPhase = Duration.from(2, TimeUnit.Weeks);
+const testingPhase = Duration.from(1, TimeUnit.Weeks);
+const deploymentPhase = Duration.from(3, TimeUnit.Days);
+
+const developmentEnd = projectStart.add(developmentPhase);
+const testingEnd = developmentEnd.add(testingPhase);
+const projectEnd = testingEnd.add(deploymentPhase);
+
+console.log(`Project ends: ${projectEnd.format('YYYY-MM-DD')}`);
+```
+
+#### Time Tracking
+
+```typescript
+// Track time spent on tasks
+const taskStart = DateTime.from("2024-03-19T10:00:00");
+const taskEnd = DateTime.from("2024-03-19T15:30:00");
+
+const timeSpent = taskEnd.diff(taskStart); // Returns Duration object
+console.log(`Time spent: ${timeSpent.format()}`); // "5 hours 30 minutes"
+
+// Convert to billable hours
+const billableHours = timeSpent.as(TimeUnit.Hours);
+console.log(`Billable hours: ${billableHours}`); // 5.5
+```
+
+### Duration API Reference
+
+#### Creating Durations
+
+```typescript
+// Static factory method
+Duration.from(value: number, unit: TimeUnit): Duration
+
+// Parse from string
+Duration.parse(input: string): Duration | null
+```
+
+#### Duration Methods
+
+- **`format()`**: Returns human-readable string representation
+- **`getMilliseconds()`**: Get duration in milliseconds
+- **`getSeconds()`**: Get duration in seconds (rounded down)
+- **`getMinutes()`**: Get duration in minutes (rounded down)
+- **`getHours()`**: Get duration in hours (rounded down)
+- **`getDays()`**: Get duration in days (rounded down)
+- **`getWeeks()`**: Get duration in weeks (rounded down)
+- **`getMonths()`**: Get duration in months (rounded down)
+- **`getYears()`**: Get duration in years (rounded down)
+- **`as(unit: TimeUnit)`**: Convert to specific unit (returns decimal)
+- **`add(other: Duration)`**: Add another duration
+- **`subtract(other: Duration)`**: Subtract another duration
+
+#### String Parsing Support
+
+The `Duration.parse()` method supports various formats:
+
+```typescript
+// Supported formats
+Duration.parse("2h");           // 2 hours
+Duration.parse("30m");          // 30 minutes
+Duration.parse("1d 3h 15m");    // 1 day 3 hours 15 minutes
+Duration.parse("2w 5d");        // 2 weeks 5 days
+Duration.parse("1y 6mo");       // 1 year 6 months
+Duration.parse("1h 30m 45s");   // 1 hour 30 minutes 45 seconds
+Duration.parse("500ms");        // 500 milliseconds
+```
+
+#### Integration with DateTime
+
+```typescript
+// Add duration to DateTime
+DateTime.add(duration: Duration): DateTime
+
+// Subtract duration from DateTime
+DateTime.subtract(duration: Duration): DateTime
+
+// Get duration between two dates
+DateTime.diff(other: DateTime): Duration
+```
+
+### Best Practices
+
+1. **Use Duration for time calculations**: Instead of manual calculations, use Duration objects for clarity
+2. **Parse user input**: Use `Duration.parse()` for user-entered time strings
+3. **Format for display**: Use `duration.format()` for user-friendly output
+4. **Convert units carefully**: Use `as()` for precise conversions, getter methods for rounded values
+5. **Chain operations**: Duration objects are immutable, so chain operations for complex calculations
+
+### Comparison with Moment.js
+
+The Duration API is designed to be familiar to Moment.js users:
+
+```typescript
+// Moment.js style
+const duration = moment.duration(2, 'hours');
+const date = moment("2024-03-19T12:00:00");
+const newDate = date.add(duration);
+
+// chrono-ts equivalent
+const duration = Duration.from(2, TimeUnit.Hours);
+const date = DateTime.from("2024-03-19T12:00:00");
+const newDate = date.add(duration);
+```
+
+Both libraries provide similar functionality, making migration straightforward.
 
 ## API Reference
 
