@@ -75,8 +75,10 @@ import { DateTime, TimeUnit } from 'chrono-ts';
 const startDate = DateTime.from("2024-03-19");
 const dailyRecurrence = startDate.recur(1, TimeUnit.Days);
 
-// Get the next 5 occurrences
+// Get the next 5 occurrences (two equivalent ways)
 const next5Days = dailyRecurrence.times(5).get();
+// Or use the shorter syntax:
+const next5Days = dailyRecurrence.get(5);
 // Returns: [2024-03-19, 2024-03-20, 2024-03-21, 2024-03-22, 2024-03-23]
 
 // Recur until a specific date
@@ -97,6 +99,8 @@ const mondayMeetings = DateTime.from("2024-03-18 09:00:00")
   .times(10); // Next 10 meetings
 
 const meetingDates = mondayMeetings.get();
+// Or use the shorter syntax:
+const meetingDates = mondayMeetings.get(10);
 ```
 
 #### 2. Business Day Operations
@@ -119,6 +123,8 @@ const monthlyReports = DateTime.from("2024-03-01")
   .times(12); // Next 12 months
 
 const reportDates = monthlyReports.get();
+// Or use the shorter syntax:
+const reportDates = monthlyReports.get(12);
 ```
 
 #### 4. Complex Scheduling
@@ -347,6 +353,7 @@ DateTime.recur({
 - **`onLastOfMonth()`**: Filter to only the last day of each month
 - **`onNthWeekdayOfMonth(n: number, weekday: string)`**: Filter to the nth occurrence of a weekday in each month
 - **`get()`**: Get all matching dates as an array
+- **`get(maxOccurrences: number)`**: Get a limited number of matching dates (equivalent to `times(n).get()`)
 - **`asAsyncIterable(delayMs?: number, maxOccurrences?: number)`**: Stream dates asynchronously
 
 #### TimeUnit Values
@@ -1109,238 +1116,4 @@ console.log(endTime.format('HH:mm')); // "18:15"
 
 #### Project Timeline Management
 
-```typescript
-// Calculate project milestones
-const projectStart = DateTime.from("2024-03-19");
-const developmentPhase = Duration.from(2, TimeUnit.Weeks);
-const testingPhase = Duration.from(1, TimeUnit.Weeks);
-const deploymentPhase = Duration.from(3, TimeUnit.Days);
-
-const developmentEnd = projectStart.add(developmentPhase);
-const testingEnd = developmentEnd.add(testingPhase);
-const projectEnd = testingEnd.add(deploymentPhase);
-
-console.log(`Project ends: ${projectEnd.format('YYYY-MM-DD')}`);
 ```
-
-#### Time Tracking
-
-```typescript
-// Track time spent on tasks
-const taskStart = DateTime.from("2024-03-19T10:00:00");
-const taskEnd = DateTime.from("2024-03-19T15:30:00");
-
-const timeSpent = taskEnd.diff(taskStart); // Returns Duration object
-console.log(`Time spent: ${timeSpent.format()}`); // "5 hours 30 minutes"
-
-// Convert to billable hours
-const billableHours = timeSpent.as(TimeUnit.Hours);
-console.log(`Billable hours: ${billableHours}`); // 5.5
-```
-
-### Duration API Reference
-
-#### Creating Durations
-
-```typescript
-// Static factory method
-Duration.from(value: number, unit: TimeUnit): Duration
-
-// Parse from string
-Duration.parse(input: string): Duration | null
-```
-
-#### Duration Methods
-
-- **`format()`**: Returns human-readable string representation
-- **`getMilliseconds()`**: Get duration in milliseconds
-- **`getSeconds()`**: Get duration in seconds (rounded down)
-- **`getMinutes()`**: Get duration in minutes (rounded down)
-- **`getHours()`**: Get duration in hours (rounded down)
-- **`getDays()`**: Get duration in days (rounded down)
-- **`getWeeks()`**: Get duration in weeks (rounded down)
-- **`getMonths()`**: Get duration in months (rounded down)
-- **`getYears()`**: Get duration in years (rounded down)
-- **`as(unit: TimeUnit)`**: Convert to specific unit (returns decimal)
-- **`add(other: Duration)`**: Add another duration
-- **`subtract(other: Duration)`**: Subtract another duration
-
-#### String Parsing Support
-
-The `Duration.parse()` method supports various formats:
-
-```typescript
-// Supported formats
-Duration.parse("2h");           // 2 hours
-Duration.parse("30m");          // 30 minutes
-Duration.parse("1d 3h 15m");    // 1 day 3 hours 15 minutes
-Duration.parse("2w 5d");        // 2 weeks 5 days
-Duration.parse("1y 6mo");       // 1 year 6 months
-Duration.parse("1h 30m 45s");   // 1 hour 30 minutes 45 seconds
-Duration.parse("500ms");        // 500 milliseconds
-```
-
-#### Integration with DateTime
-
-```typescript
-// Add duration to DateTime
-DateTime.add(duration: Duration): DateTime
-
-// Subtract duration from DateTime
-DateTime.subtract(duration: Duration): DateTime
-
-// Get duration between two dates
-DateTime.diff(other: DateTime): Duration
-```
-
-### Best Practices
-
-1. **Use Duration for time calculations**: Instead of manual calculations, use Duration objects for clarity
-2. **Parse user input**: Use `Duration.parse()` for user-entered time strings
-3. **Format for display**: Use `duration.format()` for user-friendly output
-4. **Convert units carefully**: Use `as()` for precise conversions, getter methods for rounded values
-5. **Chain operations**: Duration objects are immutable, so chain operations for complex calculations
-
-### Comparison with Moment.js
-
-The Duration API is designed to be familiar to Moment.js users:
-
-```typescript
-// Moment.js style
-const duration = moment.duration(2, 'hours');
-const date = moment("2024-03-19T12:00:00");
-const newDate = date.add(duration);
-
-// chrono-ts equivalent
-const duration = Duration.from(2, TimeUnit.Hours);
-const date = DateTime.from("2024-03-19T12:00:00");
-const newDate = date.add(duration);
-```
-
-Both libraries provide similar functionality, making migration straightforward.
-
-## API Reference
-
-### DateTime
-
-The main class for date and time manipulation.
-
-#### Static Methods
-
-- `now()`: Creates a DateTime object for the current date and time
-- `from(input: string | number | Date)`: Creates a DateTime from a date string, timestamp, or Date object
-- `parse(input: string, strict?: boolean)`: Parses a date string with flexible format support
-
-#### Instance Methods
-
-- `format(pattern: string)`: Formats the date according to the specified pattern
-- `add(value: number, unit: TimeUnit)`: Returns a new DateTime with the specified amount added
-- `subtract(value: number, unit: TimeUnit)`: Returns a new DateTime with the specified amount subtracted
-- `diff(other: DateTime, unit?: TimeUnit)`: Returns the difference between two dates
-- `fromNow(options?)`: Returns relative time from now
-- `from(other: DateTime, options?)`: Returns relative time from another date
-- `calendar(options?)`: Returns calendar time format
-- `recur(interval: number, unit: TimeUnit)`: Creates a recurrence pattern
-
-### TimeUnit
-
-An enum representing different time units:
-
-```typescript
-enum TimeUnit {
-  Milliseconds = "milliseconds",
-  Seconds = "seconds",
-  Minutes = "minutes",
-  Hours = "hours",
-  Days = "days",
-  Weeks = "weeks",
-  Months = "months",
-  Years = "years"
-}
-```
-
-### Configuration
-
-The library supports global configuration for parsing and formatting behavior:
-
-```typescript
-import { DateTimeConfig } from 'chrono-ts';
-
-// Configure global settings
-DateTimeConfig.instance.updateConfig({
-  parseMode: 'loose',        // 'loose' | 'strict'
-  defaultTimeZone: 'UTC',    // 'UTC' | 'local'
-  locale: 'en-US'           // Locale for formatting
-});
-```
-
-#### Parse Modes
-
-- **`'loose'` (default)**: 
-  - **Input parsing**: Accepts natural language like "yesterday", "next monday"
-  - **Output formatting**: Uses natural language like "yesterday", "tomorrow", "next month"
-  
-- **`'strict'`**: 
-  - **Input parsing**: Only accepts standard date formats (ISO, SQL, etc.)
-  - **Output formatting**: Always uses numeric formats like "1 day ago", "2 months ago"
-
-#### Examples
-
-```typescript
-// Loose mode (default)
-DateTime.now().fromNow(); // "a few seconds ago" or "yesterday"
-
-// Strict mode
-DateTimeConfig.instance.updateConfig({ parseMode: 'strict' });
-DateTime.now().fromNow(); // "1 day ago" (always numeric)
-
-// Per-call override
-DateTime.now().fromNow({ strict: true }); // "1 day ago"
-DateTime.now().fromNow({ strict: false }); // "yesterday"
-```
-
-### Legacy Compatibility
-
-For backward compatibility, `RelativeUnit` is still available as an alias for `TimeUnit`:
-
-```typescript
-import { RelativeUnit } from 'chrono-ts';
-
-// These are equivalent:
-DateTime.now().recur(1, TimeUnit.Days);
-DateTime.now().recur(1, RelativeUnit.Days); // Legacy alias
-```
-
-> **Note**: `RelativeUnit` will be removed in a future version. Use `TimeUnit` for new code.
-
-## UTC Inference Rule
-
-When performing operations between DateTime objects with different UTC settings, the result inherits the UTC setting from the left-hand side (LHS) of the operation. This ensures predictable behavior and avoids implicit timezone mismatches.
-
-For example:
-
-```typescript
-const a = DateTime.from("2024-03-19T12:00:00Z", true);  // UTC
-const b = DateTime.from("2024-03-01T00:00:00", false);  // Local
-const result = a.add(b);
-// result.isUTC === true ✅
-```
-
-This rule applies to all operations:
-- Addition (`add()`)
-- Subtraction (`subtract()`)
-- Duration calculations
-- Business day calculations
-
-The rule ensures that:
-1. The timezone context is preserved from the primary DateTime object
-2. Operations remain consistent and predictable
-3. Timezone mismatches are avoided
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## License
-
-MIT

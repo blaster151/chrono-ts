@@ -537,3 +537,13 @@ Major libraries using dual-publish:
 5. **CI/CD**: No special build configuration needed
 
 ## Contributing Guidelines
+
+## API Design
+
+The library follows a fluent, chainable API design inspired by modern JavaScript libraries like Moment.js and date-fns. Key design principles:
+
+- **Fluent Interface**: Methods return the object for chaining
+- **Immutable Operations**: All operations return new instances
+- **Type Safety**: Full TypeScript support with strict typing
+- **Consistency**: Similar operations follow consistent patterns
+- **Convenience Methods**: Shortcuts for common operations (e.g., `get(n)` as alias for `times(n).get()`)

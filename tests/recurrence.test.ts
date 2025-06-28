@@ -938,3 +938,59 @@ describe('Additional Edge Cases and Due Diligence', () => {
     expect(original).not.toBe(modified);
   });
 });
+
+test('should support get(n) syntax as alias for times(n).get()', () => {
+  const startDate = DateTime.from("2024-03-19")!;
+  
+  // Test get(n) syntax
+  const dates1 = startDate.recur(1, TimeUnit.Days).get(5);
+  
+  // Test traditional times(n).get() syntax
+  const dates2 = startDate.recur(1, TimeUnit.Days).times(5).get();
+  
+  // Both should produce the same result
+  expect(dates1).toHaveLength(5);
+  expect(dates2).toHaveLength(5);
+  expect(dates1).toEqual(dates2);
+  
+  // Verify the dates are correct
+  expect(dates1[0].format('YYYY-MM-DD')).toBe('2024-03-19');
+  expect(dates1[1].format('YYYY-MM-DD')).toBe('2024-03-20');
+  expect(dates1[2].format('YYYY-MM-DD')).toBe('2024-03-21');
+  expect(dates1[3].format('YYYY-MM-DD')).toBe('2024-03-22');
+  expect(dates1[4].format('YYYY-MM-DD')).toBe('2024-03-23');
+});
+
+test('should support get(n) syntax with filters', () => {
+  const startDate = DateTime.from("2024-03-19")!;
+  
+  // Test get(n) with weekday filter
+  const weekdays = startDate.recur(1, TimeUnit.Days)
+    .onWeekdays()
+    .get(5);
+  
+  expect(weekdays).toHaveLength(5);
+  // All dates should be weekdays (Monday-Friday)
+  weekdays.forEach(date => {
+    const day = date.getDay();
+    expect(day).toBeGreaterThanOrEqual(1); // Monday
+    expect(day).toBeLessThanOrEqual(5);    // Friday
+  });
+});
+
+test('should support get(n) syntax with complex patterns', () => {
+  const startDate = DateTime.from("2024-03-01")!;
+  
+  // Test get(n) with multiple filters
+  const complexPattern = startDate.recur(1, TimeUnit.Months)
+    .onFirstOfMonth()
+    .filter(date => date.getYear() === 2024)
+    .get(6);
+  
+  expect(complexPattern).toHaveLength(6);
+  // All dates should be first of month in 2024
+  complexPattern.forEach(date => {
+    expect(date.getDate()).toBe(1);
+    expect(date.getYear()).toBe(2024);
+  });
+});

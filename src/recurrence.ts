@@ -207,8 +207,20 @@ export class Recurrence {
 
   /**
    * Get all recurring dates that match the filters
+   * Overloaded to support both get() and get(n) syntax
    */
-  public get(): DateTime[] {
+  public get(): DateTime[];
+  public get(maxOccurrences: number): DateTime[];
+  public get(maxOccurrences?: number): DateTime[] {
+    // If maxOccurrences is provided, temporarily set it and call get()
+    if (maxOccurrences !== undefined) {
+      const originalMaxOccurrences = this.maxOccurrences;
+      this.maxOccurrences = maxOccurrences;
+      const result = this.get();
+      this.maxOccurrences = originalMaxOccurrences; // Restore original value
+      return result;
+    }
+
     // Early return if end date is before start date
     if (this.endDate && this.startDate.isAfter(this.endDate)) {
       return [];
