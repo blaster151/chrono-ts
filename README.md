@@ -415,8 +415,7 @@ const localMeetings = localStart
 
 ```typescript
 // Schedule meetings that work for multiple timezones
-const nyStart = DateTime.inZone("America/New_York")
-  .from("2024-03-19 09:00:00");
+const nyStart = DateTime.from("2024-03-19 09:00:00"); // Local time, convert as needed
 
 const crossTimezoneMeetings = nyStart
   .recur(1, TimeUnit.Weeks)
@@ -590,8 +589,7 @@ const globalMeeting = DateTime.inZone("UTC").now()
 // Create a standup that works for teams in NY, London, and Tokyo
 const createGlobalStandup = () => {
   // Start with 9 AM New York time
-  const nyStart = DateTime.inZone("America/New_York")
-    .from("2024-03-19 09:00:00");
+  const nyStart = DateTime.from("2024-03-19 09:00:00"); // Local time
   
   const standupPattern = nyStart
     .recur(1, TimeUnit.Days)
@@ -633,20 +631,17 @@ const createDSTSafeRecurrence = (hour: number, minute: number) => {
 const createTimeframeRecurrence = () => {
   const patterns = {
     // Morning meetings for US East Coast
-    usEast: DateTime.inZone("America/New_York")
-      .from("2024-03-19 09:00:00")
+    usEast: DateTime.from("2024-03-19 09:00:00")
       .recur(1, TimeUnit.Weeks)
       .onBusinessDays(),
     
     // Afternoon meetings for Europe
-    europe: DateTime.inZone("Europe/London")
-      .from("2024-03-19 14:00:00")
+    europe: DateTime.from("2024-03-19 14:00:00")
       .recur(1, TimeUnit.Weeks)
       .onBusinessDays(),
     
     // Evening meetings for Asia
-    asia: DateTime.inZone("Asia/Tokyo")
-      .from("2024-03-19 18:00:00")
+    asia: DateTime.from("2024-03-19 18:00:00")
       .recur(1, TimeUnit.Weeks)
       .onBusinessDays()
   };
@@ -762,7 +757,7 @@ if (today.isHoliday()) {
 const workDays = DateTime.from("2024-01-01")
   .recur(1, TimeUnit.Days)
   .onBusinessDays()
-  .excludeHolidays() // Uses default US holidays
+  .filter(date => !date.isHoliday()) // Uses default US holidays
   .times(20);
 
 // Check holidays in different regions
@@ -834,20 +829,20 @@ const isAnyHoliday = date.isHoliday() || date.isHoliday(companyHolidays);
 const workDays = DateTime.from("2024-01-01")
   .recur(1, TimeUnit.Days)
   .onBusinessDays()
-  .excludeHolidays() // Uses default US holidays
+  .filter(date => !date.isHoliday()) // Uses default US holidays
   .times(20);
 
 // Business days excluding custom holidays
 const customWorkDays = DateTime.from("2024-01-01")
   .recur(1, TimeUnit.Days)
   .onBusinessDays()
-  .excludeHolidays(companyHolidays)
+  .filter(date => !date.isHoliday(companyHolidays))
   .times(20);
 
 // Only holiday recurrence (default US holidays)
 const holidaySchedule = DateTime.from("2024-01-01")
   .recur(1, TimeUnit.Days)
-  .onlyHolidays() // Uses default US holidays
+  .filter(date => date.isHoliday()) // Uses default US holidays
   .until("2024-12-31");
 
 // Custom business logic with holidays

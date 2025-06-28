@@ -1,13 +1,13 @@
 import { Recurrence, RecurrenceOptions } from "./recurrence";
 import { Duration } from './duration';
-import { TimeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
+import { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
 import { formatDate, formatToLocaleString, getTimeZoneOffset } from './formatting';
 import { parseFromSQL, parseFlexible, parseISO, parseRFC2822, lastSuccessfulSQLFormat } from './parsing';
 import { convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
 import { DateTimeConfig } from './config';
 
 // Re-export types and variables for backward compatibility
-export { TimeUnit, RelativeCutoff, FromNowOptions } from './types';
+export { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions } from './types';
 export { lastSuccessfulSQLFormat };
 export { Duration };
 
@@ -174,11 +174,12 @@ export class DateTime {
   }
 
   // ✅ Create a DateTime instance from a date string, timestamp, or Date object
-  static from(input: string | number | Date): DateTime | undefined {
+  static from(input: string | number | Date, options?: { parseMode?: 'strict' | 'loose' }): DateTime | null | undefined {
     try {
       let date: Date;
       let isUTC = false;
       let timeZone: string | undefined;
+      const parseMode = options?.parseMode || DateTimeConfig.instance.config.parseMode;
 
       if (typeof input === 'number') {
         // For timestamps, create a new Date directly and treat as UTC
@@ -201,6 +202,11 @@ export class DateTime {
           isUTC = true;
         }
       } else {
+        // Handle empty string in strict mode
+        if (input === '' && parseMode === 'strict') {
+          return null;
+        }
+        
         // Check if the string has timezone information
         const tzMatch = input.match(/([+-]\d{2}:?\d{2}|Z)$/);
         if (tzMatch) {
@@ -224,21 +230,53 @@ export class DateTime {
         if (isNaN(date.getTime())) {
           // If ISO parsing fails, try SQL parsing
           const sqlDate = this.fromSQL(input);
-          if (!sqlDate) return undefined;
+          if (!sqlDate) {
+            // In strict mode, return null for invalid input
+            if (parseMode === 'strict') {
+              return null;
+            }
+            return undefined;
+          }
           date = sqlDate.date;
           isUTC = sqlDate.isUTC;
         }
       }
 
       if (!isNaN(date.getTime())) {
+        // Validate February 29th in non-leap years
+        if (typeof input === 'string') {
+          const feb29Match = input.match(/^(\d{4})-02-29/);
+          if (feb29Match) {
+            const year = parseInt(feb29Match[1], 10);
+            const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+            if (!isLeapYear) {
+              // In strict mode, return null for invalid February 29th
+              if (parseMode === 'strict') {
+                return null;
+              }
+              return undefined;
+            }
+          }
+        }
+        
         const instance = new DateTime(date, isUTC);
         if (timeZone) {
           (instance as any)._timeZone = timeZone;
         }
         return instance;
       }
+      
+      // In strict mode, return null for invalid input
+      if (parseMode === 'strict') {
+        return null;
+      }
       return undefined;
     } catch {
+      // In strict mode, return null for any error
+      const parseMode = options?.parseMode || DateTimeConfig.instance.config.parseMode;
+      if (parseMode === 'strict') {
+        return null;
+      }
       return undefined;
     }
   }
@@ -425,10 +463,10 @@ export class DateTime {
         const minutes = duration.getMinutes();
         const seconds = duration.getSeconds();
         const ms = duration.getMilliseconds();
-        if (years) dt = dt.add(years, TimeUnit.Years);
-        if (months) dt = dt.add(months, TimeUnit.Months);
-        if (weeks) dt = dt.add(weeks, TimeUnit.Weeks);
-        if (days) dt = dt.add(days, TimeUnit.Days);
+        if (years !== 0) dt = dt.add(years, TimeUnit.Years);
+        if (months !== 0) dt = dt.add(months, TimeUnit.Months);
+        if (weeks !== 0) dt = dt.add(weeks, TimeUnit.Weeks);
+        if (days !== 0) dt = dt.add(days, TimeUnit.Days);
         // For time units, use ms math to avoid DST/calendar issues
         let date = new Date(dt.date);
         let totalMs = hours * 3600000 + minutes * 60000 + seconds * 1000 + ms;
@@ -752,79 +790,122 @@ export class DateTime {
 
   // Relative time formatting methods
   toRelative(options: { base?: DateTime; locale?: string; style?: 'long' | 'short' | 'narrow'; numeric?: 'always' | 'auto' } = {}): string {
-    const base = options.base || DateTime.now();
-    const locale = options.locale || 'en';
-    const style = options.style || 'long';
-    const numeric = options.numeric || 'auto';
+    const { base = DateTime.now(), locale = 'en-US', style = 'long', numeric = 'auto' } = options;
 
-    // For narrow style, we need to handle it manually
-    if (style === 'narrow') {
-      const diffMs = base.getTime() - this.getTime();
-      const absDiffMs = Math.abs(diffMs);
-      const sign = diffMs > 0 ? '' : '+';
-      
-      if (absDiffMs < 60 * 60 * 1000) { // Less than 1 hour
-        const minutes = Math.round(absDiffMs / (1000 * 60));
-        return `${sign}${minutes}m`;
-      } else if (absDiffMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
-        const hours = Math.round(absDiffMs / (1000 * 60 * 60));
-        return `${sign}${hours}h`;
-      } else if (absDiffMs < 30 * 24 * 60 * 60 * 1000) { // Less than 30 days
-        const days = Math.round(absDiffMs / (1000 * 60 * 60 * 24));
-        return `${sign}${days}d`;
-      } else if (absDiffMs < 365 * 24 * 60 * 60 * 1000) { // Less than 1 year
-        const months = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 30));
-        return `${sign}${months}mo`;
-      } else {
-        const years = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 365));
-        return `${sign}${years}y`;
-      }
-    }
+    // Calculate the difference between base and this date
+    const diffMs = this.getTime() - base.getTime();
+    const absDiffMs = Math.abs(diffMs);
+    const isFuture = diffMs > 0; // this date is in the future relative to base date
 
     // Handle special cases for Spanish locale
     if (locale === 'es' && numeric === 'always') {
-      const diffMs = base.getTime() - this.getTime();
-      const absDiffMs = Math.abs(diffMs);
-      const isPositive = diffMs > 0;
-
       if (absDiffMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
         const hours = Math.round(absDiffMs / (1000 * 60 * 60));
-        return isPositive ? `hace ${hours} hora${hours === 1 ? '' : 's'}` : `en ${hours} hora${hours === 1 ? '' : 's'}`;
+        return isFuture ? `en ${hours} hora${hours === 1 ? '' : 's'}` : `hace ${hours} hora${hours === 1 ? '' : 's'}`;
       } else if (absDiffMs < 30 * 24 * 60 * 60 * 1000) { // Less than 30 days
         const days = Math.round(absDiffMs / (1000 * 60 * 60 * 24));
-        return isPositive ? `hace ${days} día${days === 1 ? '' : 's'}` : `en ${days} día${days === 1 ? '' : 's'}`;
-      } else if (absDiffMs < 365 * 24 * 60 * 60 * 1000) { // Less than 1 year
-        const months = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 30));
-        return isPositive ? `hace ${months} mes${months === 1 ? '' : 'es'}` : `en ${months} mes${months === 1 ? '' : 'es'}`;
+        return isFuture ? `en ${days} día${days === 1 ? '' : 's'}` : `hace ${days} día${days === 1 ? '' : 's'}`;
+      } else if (absDiffMs < 12 * 30 * 24 * 60 * 60 * 1000) { // Less than 12 months
+        const months = Math.round(absDiffMs / (30 * 24 * 60 * 60 * 1000));
+        return isFuture ? `en ${months} mes${months === 1 ? '' : 'es'}` : `hace ${months} mes${months === 1 ? '' : 'es'}`;
       } else {
-        const years = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 365));
-        return isPositive ? `hace ${years} año${years === 1 ? '' : 's'}` : `en ${years} año${years === 1 ? '' : 's'}`;
+        const years = Math.round(absDiffMs / (365 * 24 * 60 * 60 * 1000));
+        return isFuture ? `en ${years} año${years === 1 ? '' : 's'}` : `hace ${years} año${years === 1 ? '' : 's'}`;
       }
     }
 
-    // Default case: handle long and short styles
-    const diffMs = base.getTime() - this.getTime();
-    const absDiffMs = Math.abs(diffMs);
-    const isPast = diffMs > 0;
+    // Calculate time units
+    const minutes = absDiffMs / (1000 * 60);
+    const hours = absDiffMs / (1000 * 60 * 60);
+    const days = absDiffMs / (1000 * 60 * 60 * 24);
+    const months = days / 30;
+    const years = days / 365;
 
-    if (absDiffMs < 60 * 1000) { // Less than 1 minute
-      return isPast ? 'a few seconds ago' : 'in a few seconds';
-    } else if (absDiffMs < 60 * 60 * 1000) { // Less than 1 hour
-      const minutes = Math.round(absDiffMs / (1000 * 60));
-      return isPast ? `${minutes} minute${minutes === 1 ? '' : 's'} ago` : `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
-    } else if (absDiffMs < 24 * 60 * 60 * 1000) { // Less than 24 hours
-      const hours = Math.round(absDiffMs / (1000 * 60 * 60));
-      return isPast ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `in ${hours} hour${hours === 1 ? '' : 's'}`;
-    } else if (absDiffMs < 30 * 24 * 60 * 60 * 1000) { // Less than 30 days
-      const days = Math.round(absDiffMs / (1000 * 60 * 60 * 24));
-      return isPast ? `${days} day${days === 1 ? '' : 's'} ago` : `in ${days} day${days === 1 ? '' : 's'}`;
-    } else if (absDiffMs < 365 * 24 * 60 * 60 * 1000) { // Less than 1 year
-      const months = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 30));
-      return isPast ? `${months} month${months === 1 ? '' : 's'} ago` : `in ${months} month${months === 1 ? '' : 's'}`;
-    } else {
-      const years = Math.round(absDiffMs / (1000 * 60 * 60 * 24 * 365));
-      return isPast ? `${years} year${years === 1 ? '' : 's'} ago` : `in ${years} year${years === 1 ? '' : 's'}`;
+    const prefix = isFuture ? 'in ' : '';
+    const suffix = isFuture ? '' : ' ago';
+
+    // Handle different styles
+    if (style === 'short') {
+      if (minutes < 60) {
+        return `${prefix}${Math.round(minutes)}m${suffix}`;
+      } else if (hours < 24) {
+        return `${prefix}${Math.round(hours)} hr${suffix}`;
+      } else if (days < 30) {
+        return `${prefix}${Math.round(days)}d${suffix}`;
+      } else if (months < 12) {
+        return `${prefix}${Math.round(months)}mo${suffix}`;
+      } else {
+        return `${prefix}${Math.round(years)}y${suffix}`;
+      }
     }
+
+    if (style === 'narrow') {
+      if (minutes < 60) {
+        return `${Math.round(minutes)}m`;
+      } else if (hours < 24) {
+        return `${Math.round(hours)}h`;
+      } else if (days < 30) {
+        return `${Math.round(days)}d`;
+      } else if (months < 12) {
+        return `${Math.round(months)}mo`;
+      } else {
+        return `${Math.round(years)}y`;
+      }
+    }
+
+    // Long style (default)
+    if (minutes < 60) {
+      if (Math.abs(minutes - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix}a minute` : `a minute${suffix}`;
+        } else {
+          return isFuture ? `${prefix}1 minute` : `1 minute${suffix}`;
+        }
+      }
+      return isFuture ? `${prefix}${Math.round(minutes)} minutes` : `${Math.round(minutes)} minutes${suffix}`;
+    }
+
+    if (hours < 24) {
+      if (Math.abs(hours - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix}an hour` : `an hour${suffix}`;
+        } else {
+          return isFuture ? `${prefix}1 hour` : `1 hour${suffix}`;
+        }
+      }
+      return isFuture ? `${prefix}${Math.round(hours)} hours` : `${Math.round(hours)} hours${suffix}`;
+    }
+
+    if (days < 30) {
+      if (Math.abs(days - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix}a day` : `a day${suffix}`;
+        } else {
+          return isFuture ? `${prefix}1 day` : `1 day${suffix}`;
+        }
+      }
+      return isFuture ? `${prefix}${Math.round(days)} days` : `${Math.round(days)} days${suffix}`;
+    }
+
+    if (months < 12) {
+      if (Math.abs(months - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix}a month` : `a month${suffix}`;
+        } else {
+          return isFuture ? `${prefix}1 month` : `1 month${suffix}`;
+        }
+      }
+      return isFuture ? `${prefix}${Math.round(months)} months` : `${Math.round(months)} months${suffix}`;
+    }
+
+    if (Math.abs(years - 1) < 0.01) {
+      if (locale.startsWith('en')) {
+        return isFuture ? `${prefix}a year` : `a year${suffix}`;
+      } else {
+        return isFuture ? `${prefix}1 year` : `1 year${suffix}`;
+      }
+    }
+    return isFuture ? `${prefix}${Math.round(years)} years` : `${Math.round(years)} years${suffix}`;
   }
 
   // Get ISO week number (1-53)
@@ -959,7 +1040,7 @@ export class DateTime {
     return formatted;
   }
 
-  fromNow(options: { locale?: string; strict?: boolean; style?: 'long' | 'short' | 'narrow' } = {}): string {
+  fromNow(options: { locale?: string; strict?: boolean; style?: 'long' | 'short' | 'narrow'; granularity?: string; cutoff?: RelativeCutoff; unit?: TimeUnit } = {}): string {
     const now = DateTime.now();
     const msDiff = this.toDate().getTime() - now.toDate().getTime();
     const isFuture = msDiff > 0;
@@ -967,7 +1048,11 @@ export class DateTime {
     const locale = options.locale ?? DateTimeConfig.instance.config.locale ?? 'en-US';
     const strict = options.strict ?? DateTimeConfig.instance.config.parseMode === 'strict';
     const style = options.style ?? 'long';
+    const granularity = options.granularity;
+    const cutoff = options.cutoff;
+    const unit = options.unit;
   
+    const seconds = Math.round(absMs / 1000);
     const minutes = Math.round(absMs / (1000 * 60));
     const hours = Math.round(absMs / (1000 * 60 * 60));
     const days = Math.round(absMs / (1000 * 60 * 60 * 24));
@@ -977,6 +1062,142 @@ export class DateTime {
     const prefix = isFuture ? (locale === 'es' ? 'en' : 'in') : '';
     const suffix = isFuture ? '' : (locale === 'es' ? 'hace' : 'ago');
   
+    // Handle cutoffs first
+    if (cutoff) {
+      if (cutoff === RelativeCutoff.MomentAgo && absMs <= 60000) { // Changed from < to <= to include exactly 60 seconds
+        return 'a moment ago';
+      }
+      if (cutoff === RelativeCutoff.Yesterday && days === 1) {
+        return 'yesterday';
+      }
+      if (cutoff === RelativeCutoff.LastWeek && days >= 7 && days < 14) {
+        return 'last week';
+      }
+    }
+  
+    // Handle very short durations (a few seconds ago)
+    if (absMs < 60000) { // Less than 60 seconds
+      return 'a few seconds ago';
+    }
+  
+    // Handle specific unit
+    if (unit) {
+      let value: number;
+      let unitLabel: string;
+      
+      switch (unit) {
+        case TimeUnit.Years:
+          value = years;
+          unitLabel = 'year';
+          break;
+        case TimeUnit.Months:
+          value = months;
+          unitLabel = 'month';
+          break;
+        case TimeUnit.Weeks:
+          value = days / 7;
+          unitLabel = 'week';
+          break;
+        case TimeUnit.Days:
+          value = days;
+          unitLabel = 'day';
+          break;
+        case TimeUnit.Hours:
+          value = hours;
+          unitLabel = 'hour';
+          break;
+        case TimeUnit.Minutes:
+          value = minutes;
+          unitLabel = 'minute';
+          break;
+        default:
+          value = seconds;
+          unitLabel = 'second';
+      }
+      // Tolerance check for singular
+      if (Math.abs(value - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          let article = unitLabel === 'hour' ? 'an' : 'a';
+          return isFuture ? `${prefix} ${article} ${unitLabel}`.trim() : `${article} ${unitLabel} ${suffix}`.trim();
+        } else {
+          return isFuture ? `${prefix} 1 ${unitLabel}`.trim() : `1 ${unitLabel} ${suffix}`.trim();
+        }
+      } else {
+        const plural = 's';
+        return isFuture ? `${prefix} ${Math.round(value)} ${unitLabel}${plural}`.trim() : `${Math.round(value)} ${unitLabel}${plural} ${suffix}`.trim();
+      }
+    }
+  
+    // Handle granularity
+    if (granularity) {
+      const units = granularity.split(' ');
+      // Define ms per unit
+      const msPerUnit: Record<string, number> = {
+        y: 365.25 * 24 * 60 * 60 * 1000,
+        M: 30.44 * 24 * 60 * 60 * 1000, // average month
+        w: 7 * 24 * 60 * 60 * 1000,
+        d: 24 * 60 * 60 * 1000,
+        h: 60 * 60 * 1000,
+        m: 60 * 1000,
+        s: 1000,
+      };
+      let remainder = Math.abs(this.toDate().getTime() - DateTime.now().toDate().getTime());
+      const values: { value: number; label: string }[] = [];
+      for (let i = 0; i < units.length; i++) {
+        const unit = units[i];
+        let value = 0;
+        let unitLabel = '';
+        switch (unit) {
+          case 'y':
+            value = Math.floor(remainder / msPerUnit.y);
+            unitLabel = 'year';
+            break;
+          case 'M':
+            value = Math.floor(remainder / msPerUnit.M);
+            unitLabel = 'month';
+            break;
+          case 'w':
+            value = Math.floor(remainder / msPerUnit.w);
+            unitLabel = 'week';
+            break;
+          case 'd':
+            value = Math.floor(remainder / msPerUnit.d);
+            unitLabel = 'day';
+            break;
+          case 'h':
+            value = Math.floor(remainder / msPerUnit.h);
+            unitLabel = 'hour';
+            break;
+          case 'm':
+            value = Math.floor(remainder / msPerUnit.m);
+            unitLabel = 'minute';
+            break;
+          case 's':
+            value = Math.floor(remainder / msPerUnit.s);
+            unitLabel = 'second';
+            break;
+          default:
+            continue;
+        }
+        remainder -= value * msPerUnit[unit];
+        values.push({ value, label: unitLabel });
+      }
+      // Find the first nonzero unit
+      const firstNonZeroIdx = values.findIndex(v => v.value > 0);
+      if (firstNonZeroIdx === -1) {
+        return 'a moment ago';
+      }
+      // Build output from first nonzero unit onward
+      const parts: string[] = [];
+      for (let i = firstNonZeroIdx; i < values.length; i++) {
+        const { value, label } = values[i];
+        const plural = value !== 1 ? 's' : '';
+        parts.push(`${value} ${label}${plural}`);
+      }
+      const result = parts.join(' ');
+      return isFuture ? `${prefix} ${result}` : `${result} ${suffix}`.trim();
+    }
+
     function format(unit: string, count: number): string {
       let displayUnit = unit;
       
@@ -1028,7 +1249,7 @@ export class DateTime {
       return format(locale === 'es' ? 'año' : 'year', years);
     }
 
-    if (locale !== 'en' && locale !== 'es') {
+    if (!locale.startsWith('en') && locale !== 'es') {
       // Use Intl.RelativeTimeFormat for other locales
       let value: number;
       let unit: Intl.RelativeTimeFormatUnit;
@@ -1051,11 +1272,64 @@ export class DateTime {
       const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
       return rtf.format(value, unit);
     }
-    if (minutes < 60) return format(locale === 'es' ? 'minuto' : 'minute', minutes);
-    if (hours < 24) return format(locale === 'es' ? 'hora' : 'hour', hours);
-    if (days < 30) return format(locale === 'es' ? 'día' : 'day', days);
-    if (months < 12) return format(locale === 'es' ? 'mes' : 'month', months);
-    return format(locale === 'es' ? 'año' : 'year', years);
+    
+    // Default logic with proper singular vs plural handling
+    const isSingular = (val: number) => val > 0.5 && val < 1.5;
+    if (minutes < 60) {
+      if (isSingular(minutes)) {
+        if (locale === 'es') {
+          return isFuture ? `${prefix} 1 minuto` : `1 minuto ${suffix}`.trim();
+        }
+        return isFuture ? `${prefix} a minute` : `a minute ${suffix}`.trim();
+      }
+      return format(locale === 'es' ? 'minuto' : 'minute', Math.round(minutes));
+    }
+    if (hours < 24) {
+      if (isSingular(hours)) {
+        if (locale === 'es') {
+          return isFuture ? `${prefix} 1 hora` : `1 hora ${suffix}`.trim();
+        }
+        return isFuture ? `${prefix} an hour` : `an hour ${suffix}`.trim();
+      }
+      return format(locale === 'es' ? 'hora' : 'hour', Math.round(hours));
+    }
+    if (days < 30) {
+      console.log('[fromNow fallback DEBUG] days:', days, '| abs(days-1):', Math.abs(days-1), '| locale:', locale);
+      if (Math.abs(days - 1) < 0.01) {
+        console.log('[fromNow fallback DEBUG] branch: singular');
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix} a day` : `a day ${suffix}`.trim();
+        } else if (locale === 'es') {
+          return isFuture ? `${prefix} 1 día` : `1 día ${suffix}`.trim();
+        } else {
+          return isFuture ? `${prefix} 1 day` : `1 day ${suffix}`.trim();
+        }
+      }
+      console.log('[fromNow fallback DEBUG] branch: plural');
+      return format(locale === 'es' ? 'día' : 'day', Math.round(days));
+    }
+    if (months < 12) {
+      if (Math.abs(months - 1) < 0.01) {
+        if (locale.startsWith('en')) {
+          return isFuture ? `${prefix} a month` : `a month ${suffix}`.trim();
+        } else if (locale === 'es') {
+          return isFuture ? `${prefix} 1 mes` : `1 mes ${suffix}`.trim();
+        } else {
+          return isFuture ? `${prefix} 1 month` : `1 month ${suffix}`.trim();
+        }
+      }
+      return format(locale === 'es' ? 'mes' : 'month', Math.round(months));
+    }
+    if (Math.abs(years - 1) < 0.01) {
+      if (locale.startsWith('en')) {
+        return isFuture ? `${prefix} a year` : `a year ${suffix}`.trim();
+      } else if (locale === 'es') {
+        return isFuture ? `${prefix} 1 año` : `1 año ${suffix}`.trim();
+      } else {
+        return isFuture ? `${prefix} 1 year` : `1 year ${suffix}`.trim();
+      }
+    }
+    return format(locale === 'es' ? 'año' : 'year', Math.round(years));
   }
     
   private getUnitMilliseconds(unit: TimeUnit): number {
@@ -1210,25 +1484,44 @@ export class DateTime {
   isSame(other: DateTime, unit: 'year' | 'month' | 'week' | 'day' | 'hour' | 'minute' | 'second'): boolean;
   isSame(other: DateTime, unit?: 'year' | 'month' | 'week' | 'day' | 'hour' | 'minute' | 'second'): boolean {
     if (!unit) {
-      return this.date.getTime() === other.date.getTime();
+      return this.getTime() === other.getTime();
     }
-    if (unit === 'day') {
-      // Compare year, month, and day
-      return this.getYear() === other.getYear() && 
-             this.getMonth() === other.getMonth() && 
-             this.getDate() === other.getDate();
+
+    const thisYear = this.isUTC ? this.date.getUTCFullYear() : this.date.getFullYear();
+    const otherYear = other.isUTC ? other.date.getUTCFullYear() : other.date.getFullYear();
+    const thisMonth = this.isUTC ? this.date.getUTCMonth() : this.date.getMonth();
+    const otherMonth = other.isUTC ? other.date.getUTCMonth() : other.date.getMonth();
+    const thisDay = this.isUTC ? this.date.getUTCDate() : this.date.getDate();
+    const otherDay = other.isUTC ? other.date.getUTCDate() : other.date.getDate();
+
+    switch (unit) {
+      case 'year':
+        return thisYear === otherYear;
+      case 'month':
+        return thisYear === otherYear && thisMonth === otherMonth;
+      case 'day':
+        return thisDay === otherDay; // Compare day of month regardless of year/month
+      case 'hour':
+        return thisYear === otherYear && thisMonth === otherMonth && thisDay === otherDay &&
+               (this.isUTC ? this.date.getUTCHours() : this.date.getHours()) === 
+               (other.isUTC ? other.date.getUTCHours() : other.date.getHours());
+      case 'minute':
+        return thisYear === otherYear && thisMonth === otherMonth && thisDay === otherDay &&
+               (this.isUTC ? this.date.getUTCHours() : this.date.getHours()) === 
+               (other.isUTC ? other.date.getUTCHours() : other.date.getHours()) &&
+               (this.isUTC ? this.date.getUTCMinutes() : this.date.getMinutes()) === 
+               (other.isUTC ? other.date.getUTCMinutes() : other.date.getMinutes());
+      case 'second':
+        return thisYear === otherYear && thisMonth === otherMonth && thisDay === otherDay &&
+               (this.isUTC ? this.date.getUTCHours() : this.date.getHours()) === 
+               (other.isUTC ? other.date.getUTCHours() : other.date.getHours()) &&
+               (this.isUTC ? this.date.getUTCMinutes() : this.date.getMinutes()) === 
+               (other.isUTC ? other.date.getUTCMinutes() : other.date.getMinutes()) &&
+               (this.isUTC ? this.date.getUTCSeconds() : this.date.getSeconds()) === 
+               (other.isUTC ? other.date.getUTCSeconds() : other.date.getSeconds());
+      default:
+        return this.getTime() === other.getTime();
     }
-    if (unit === 'month') {
-      // Compare month and year
-      return this.getMonth() === other.getMonth() && this.getYear() === other.getYear();
-    }
-    if (unit === 'year') {
-      return this.getYear() === other.getYear();
-    }
-    // Default: use startOf logic for other units
-    const startThis = this.startOf(unit);
-    const startOther = other.startOf(unit);
-    return startThis.getTime() === startOther.getTime();
   }
 
   // ✅ Start of time unit
@@ -1382,7 +1675,7 @@ export class DateTime {
 
   // ✅ Get date components
   getDate(): number {
-    return this.date.getDate();
+    return this.isUTC ? this.date.getUTCDate() : this.date.getDate();
   }
 
   getMonth(): number {

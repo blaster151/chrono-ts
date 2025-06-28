@@ -23,7 +23,7 @@ describe('DateTime Natural Language Parsing', () => {
     const now = DateTime.now();
     expect(DateTime.parse('about 3 days ago')).toEqual(now.subtract(3, TimeUnit.Days));
     expect(DateTime.parse('roughly 2 weeks ago')).toEqual(now.subtract(14, TimeUnit.Days));
-    expect(DateTime.parse('approximately 1 month ago')).toEqual(now.subtract(30, TimeUnit.Days));
+    expect(DateTime.parse('approximately 1 month ago')).toEqual(now.subtract(1, TimeUnit.Months));
   });
 
   test('should parse weekday references', () => {

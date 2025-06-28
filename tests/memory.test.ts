@@ -22,7 +22,7 @@ describe('Memory Usage Tests', () => {
     for (let i = 0; i < 1000; i++) {
       const dt = DateTime.from("2024-02-29")!;
       const result = dt.add(1, TimeUnit.Years);
-      expect(result.format('YYYY-MM-DD')).toBe('2025-03-01');
+      expect(result.format('YYYY-MM-DD')).toBe('2025-02-28');
     }
     
     const endMemory = getMemoryUsage();

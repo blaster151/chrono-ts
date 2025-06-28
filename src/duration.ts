@@ -49,16 +49,20 @@ export class Duration {
     ms: number;
   }) {
     this.milliseconds = milliseconds;
-    this.calendarUnits = calendarUnits || {
-      years: 0,
-      months: 0,
-      weeks: 0,
-      days: 0,
-      hours: 0,
-      minutes: 0,
-      seconds: 0,
-      ms: 0
-    };
+    if (calendarUnits) {
+      this.calendarUnits = { ...calendarUnits };
+    } else {
+      this.calendarUnits = {
+        years: 0,
+        months: 0,
+        weeks: 0,
+        days: 0,
+        hours: 0,
+        minutes: 0,
+        seconds: 0,
+        ms: 0
+      };
+    }
   }
 
   static from(value: number, unit: TimeUnit): Duration {
@@ -119,13 +123,18 @@ export class Duration {
     const absMs = Math.abs(milliseconds);
     const days = Math.floor(absMs / (24 * 60 * 60 * 1000));
     
-    // For durations close to 1 year (365-366 days), treat as 1 year
-    if (days >= 365 && days <= 366) {
+    // For negative durations with small day counts, don't treat as calendar units
+    if (milliseconds < 0 && days < 365) {
+      return new Duration(milliseconds);
+    }
+    
+    // Only treat exactly 365 days as a calendar unit (1 year)
+    if (days === 365) {
       const calendarUnits = {
         years: 1,
         months: 0,
         weeks: 0,
-        days: days - 365,
+        days: 0,
         hours: 0,
         minutes: 0,
         seconds: 0,
@@ -134,6 +143,7 @@ export class Duration {
       return new Duration(milliseconds, calendarUnits);
     }
     
+    // For all other cases, treat as a fixed duration
     const years = Math.floor(days / 365.2425);
     const remainingDays = days - Math.floor(years * 365.2425);
     const months = Math.floor(remainingDays / 30.436875);
@@ -233,7 +243,9 @@ export class Duration {
     if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
       return this.calendarUnits.days;
     }
-    return Math.floor(this.as(TimeUnit.Days)) % 7;
+    // For negative durations, return negative days
+    const totalDays = this.as(TimeUnit.Days);
+    return totalDays < 0 ? Math.ceil(totalDays) : Math.floor(totalDays);
   }
 
   getWeeks(): number {
@@ -244,17 +256,19 @@ export class Duration {
   }
 
   getMonths(): number {
-    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+    // Only return months if this Duration was constructed with calendar units
+    if ((this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) && this.calendarUnits.months !== undefined) {
       return this.calendarUnits.months;
     }
-    return Math.floor(this.as(TimeUnit.Months)) % 12;
+    return 0;
   }
 
   getYears(): number {
-    if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) {
+    // Only return years if this Duration was constructed with calendar units
+    if ((this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0) && this.calendarUnits.years !== undefined) {
       return this.calendarUnits.years;
     }
-    return Math.floor(this.as(TimeUnit.Years));
+    return 0;
   }
 
   // Convert duration to a specific unit

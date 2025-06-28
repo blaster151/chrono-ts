@@ -247,6 +247,38 @@ export function parseFlexible(input: string, strict: boolean = false): DateTime 
     default: break;
   }
 
+  // Handle fuzzy time phrases
+  const fuzzyMatch = input.match(/^(about|roughly|approximately)\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)\s+ago$/);
+  if (fuzzyMatch) {
+    const [, , amount, unit] = fuzzyMatch;
+    const numAmount = parseInt(amount, 10);
+    let timeUnit: TimeUnit;
+    
+    switch (unit) {
+      case 'day':
+      case 'days':
+        timeUnit = TimeUnit.Days;
+        break;
+      case 'week':
+      case 'weeks':
+        timeUnit = TimeUnit.Weeks;
+        break;
+      case 'month':
+      case 'months':
+        timeUnit = TimeUnit.Months;
+        break;
+      case 'year':
+      case 'years':
+        timeUnit = TimeUnit.Years;
+        break;
+      default:
+        return null;
+    }
+    
+    const result = now.subtract(numAmount, timeUnit);
+    return result;
+  }
+
   // Standard Date Parsing
   const parsed = new Date(input);
   if (isNaN(parsed.getTime())) return null;

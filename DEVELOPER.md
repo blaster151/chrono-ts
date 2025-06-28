@@ -3,15 +3,17 @@
 ## Table of Contents
 
 1. [Architecture Overview](#architecture-overview)
-2. [API Reference](#api-reference)
-3. [Competitive Analysis](#competitive-analysis)
-4. [Performance Benchmarks](#performance-benchmarks)
-5. [Advanced Usage Patterns](#advanced-usage-patterns)
-6. [Migration Guides](#migration-guides)
-7. [Contributing Guidelines](#contributing-guidelines)
-8. [Testing Strategy](#testing-strategy)
-9. [Known Limitations](#known-limitations)
-10. [Roadmap](#roadmap)
+2. [Build System](#build-system)
+3. [API Reference](#api-reference)
+4. [Competitive Analysis](#competitive-analysis)
+5. [Performance Benchmarks](#performance-benchmarks)
+6. [Advanced Usage Patterns](#advanced-usage-patterns)
+7. [Migration Guides](#migration-guides)
+8. [Contributing Guidelines](#contributing-guidelines)
+9. [Testing Strategy](#testing-strategy)
+10. [Known Limitations](#known-limitations)
+11. [Roadmap](#roadmap)
+12. [Dual-Publish Architecture](#dual-publish-architecture)
 
 ## Architecture Overview
 
@@ -30,6 +32,7 @@ chrono-ts is built around these fundamental principles:
 ```
 chrono-ts/
 ├── src/
+│   ├── index.ts         # Main library exports
 │   ├── datetime.ts      # Main DateTime class
 │   ├── duration.ts      # Duration calculations
 │   ├── recurrence.ts    # Recurrence patterns
@@ -48,6 +51,63 @@ chrono-ts/
 const date = DateTime.from("2024-02-29")  // Parse
   .add(1, TimeUnit.Years)                 // Process
   .format('YYYY-MM-DD');                  // Format
+```
+
+## Build System
+
+### Overview
+
+chrono-ts uses a modern build system that generates multiple output formats for maximum compatibility:
+
+- **ESM (ES Modules)**: Modern `import`/`export` syntax
+- **CJS (CommonJS)**: Traditional `require()`/`module.exports` 
+- **TypeScript Types**: Separate type definitions
+
+### Build Commands
+
+```bash
+# Clean previous builds
+npm run clean
+
+# Build all targets
+npm run build
+
+# Or build individually
+npm run build:esm    # ESM output
+npm run build:cjs    # CommonJS output  
+npm run build:types  # TypeScript types
+```
+
+### Output Structure
+
+```
+dist/
+├── esm/           # ES Modules (import/export)
+│   ├── index.js
+│   ├── datetime.js
+│   └── ...
+├── cjs/           # CommonJS (require/module.exports)
+│   ├── index.js
+│   ├── datetime.js
+│   └── ...
+└── types/         # TypeScript definitions
+    ├── index.d.ts
+    ├── datetime.d.ts
+    └── ...
+```
+
+### Library Exports
+
+The main `src/index.ts` file provides a clean, unified API:
+
+```typescript
+// Main classes
+export { DateTime } from './datetime';
+export { Duration } from './duration';
+export { Interval } from './interval';
+
+// Types and enums
+export type { TimeUnit, TimeZone, FromNowOptions, ... } from './types';
 ```
 
 ## API Reference
@@ -285,217 +345,195 @@ const meetings = DateTime.from("2024-03-01")
 
 ### Complex Duration Calculations
 
-```typescript
-// Calculate working hours between dates
-const calculateWorkingHours = (start: DateTime, end: DateTime) => {
-  const totalDuration = end.diff(start);
-  const businessDays = Math.floor(totalDuration.as(TimeUnit.Days) / 7) * 5;
-  const remainingDays = totalDuration.as(TimeUnit.Days) % 7;
-  
-  return Duration.from(businessDays * 8 + remainingDays * 8, TimeUnit.Hours);
-};
 ```
 
-### Timezone-Aware Scheduling
+## Dual-Publish Architecture
 
-```typescript
-// Schedule meetings across timezones
-const scheduleGlobalMeeting = (localTime: string, timezone: string) => {
-  const localDateTime = DateTime.inZone(timezone).from(localTime);
-  const utcDateTime = localDateTime.convertToTimeZone(TimeZone.UTC);
-  
-  return utcDateTime.recur(1, TimeUnit.Weeks).times(10);
-};
+chrono-ts uses a **dual-publish** approach to ensure maximum compatibility across different JavaScript environments:
+
+- **ESM (ES Modules)**: Modern `import`/`export` syntax for bundlers and modern Node.js
+- **CJS (CommonJS)**: Traditional `require()`/`module.exports` for older Node.js and bundlers
+- **TypeScript Types**: Separate type definitions for TypeScript users
+
+### Build Configuration
+
+#### TypeScript Configs
+
+```json
+// tsconfig.json - ESM build
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "outDir": "dist/esm",
+    "declaration": false
+  }
+}
+
+// tsconfig.cjs.json - CommonJS build
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "outDir": "dist/cjs",
+    "declaration": false
+  }
+}
+
+// tsconfig.types.json - Type definitions
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist/types",
+    "declaration": true,
+    "emitDeclarationOnly": true
+  }
+}
 ```
 
-### Custom Holiday Providers
+#### Package.json Configuration
 
-```typescript
-// Custom holiday calendar
-const companyHolidays = new HolidayProvider([
-  { name: "Company Retreat", pattern: "second Friday in October" },
-  { name: "Year End Shutdown", pattern: "December 24 through December 31" }
-]);
-
-const workDays = DateTime.from("2024-01-01")
-  .recur(1, TimeUnit.Days)
-  .onBusinessDays()
-  .excludeHolidays(companyHolidays)
-  .times(20);
+```json
+{
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "types": "./dist/types/index.d.ts"
+    }
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/types/index.d.ts"
+}
 ```
 
-## Migration Guides
+### Consumer Usage
 
-### From Moment.js
-
+#### ESM Consumers
 ```typescript
-// Before (Moment.js)
-const moment = require('moment');
-const date = moment("2024-02-29");
-const nextYear = date.add(1, 'year');
-const formatted = nextYear.format('YYYY-MM-DD');
+// Modern bundlers, Node.js 12+, TypeScript
+import { DateTime, Duration, TimeUnit } from 'chrono-ts';
 
-// After (chrono-ts)
-import { DateTime, TimeUnit } from 'chrono-ts';
 const date = DateTime.from("2024-02-29");
-const nextYear = date.add(1, TimeUnit.Years);
-const formatted = nextYear.format('YYYY-MM-DD');
+const duration = Duration.from(1, TimeUnit.Years);
 ```
 
-### From Day.js
+#### CommonJS Consumers
+```javascript
+// Older Node.js, legacy bundlers
+const { DateTime, Duration, TimeUnit } = require('chrono-ts');
 
-```typescript
-// Before (Day.js)
-import dayjs from 'dayjs';
-const date = dayjs("2024-02-29");
-const nextYear = date.add(1, 'year');
-const formatted = date.format('YYYY-MM-DD');
-
-// After (chrono-ts)
-import { DateTime, TimeUnit } from 'chrono-ts';
 const date = DateTime.from("2024-02-29");
-const nextYear = date.add(1, TimeUnit.Years);
-const formatted = nextYear.format('YYYY-MM-DD');
+const duration = Duration.from(1, TimeUnit.Years);
 ```
 
-### From date-fns
-
+#### TypeScript Consumers
 ```typescript
-// Before (date-fns)
-import { parseISO, addYears, format } from 'date-fns';
-const date = parseISO("2024-02-29");
-const nextYear = addYears(date, 1);
-const formatted = format(nextYear, 'yyyy-MM-dd');
+// Full type support automatically
+import { DateTime, Duration, TimeUnit } from 'chrono-ts';
 
-// After (chrono-ts)
-import { DateTime, TimeUnit } from 'chrono-ts';
-const date = DateTime.from("2024-02-29");
-const nextYear = date.add(1, TimeUnit.Years);
-const formatted = nextYear.format('YYYY-MM-DD');
+const date: DateTime = DateTime.from("2024-02-29")!;
+const duration: Duration = Duration.from(1, TimeUnit.Years);
 ```
+
+### Why Dual-Publish?
+
+1. **Maximum Compatibility**: Works with all JavaScript environments
+2. **Future-Proof**: ESM is the future, but CJS isn't going away
+3. **Zero Breaking Changes**: Existing CJS users continue working
+4. **Modern Development**: Use ESM in source code and tooling
+5. **Industry Standard**: Used by major libraries like date-fns, chalk, lodash
+
+### Detailed Dual-Publish Rationale
+
+#### Ecosystem Reality Check
+The JavaScript ecosystem is in transition, but **CommonJS is still dominant** in many areas:
+- **Node.js**: Many production servers still use CJS
+- **Legacy Bundlers**: Webpack 4, older Rollup versions prefer CJS
+- **Enterprise**: Large codebases often can't migrate to ESM overnight
+- **Testing Frameworks**: Jest, Mocha often work better with CJS
+- **Monorepos**: Many use mixed module systems
+
+#### Real-World Compatibility Scenarios
+
+**Scenario 1: Mixed Module Environment**
+```javascript
+// Legacy CJS service
+const { DateTime } = require('chrono-ts'); // ✅ Works
+
+// Modern ESM microservice  
+import { DateTime } from 'chrono-ts'; // ✅ Also works
+```
+
+**Scenario 2: Bundler Compatibility**
+```javascript
+// Webpack 4 (CJS preferred)
+const chrono = require('chrono-ts'); // ✅ Optimal
+
+// Vite/Rollup (ESM preferred)
+import chrono from 'chrono-ts'; // ✅ Optimal
+```
+
+**Scenario 3: TypeScript Projects**
+```typescript
+// tsconfig.json with "module": "CommonJS"
+import { DateTime } from 'chrono-ts'; // ✅ Compiles to require()
+
+// tsconfig.json with "module": "ESNext"  
+import { DateTime } from 'chrono-ts'; // ✅ Uses native ESM
+```
+
+#### Performance Considerations
+
+**Tree Shaking**: ESM enables better tree shaking in modern bundlers
+```javascript
+// ESM - only DateTime gets bundled
+import { DateTime } from 'chrono-ts';
+
+// CJS - entire module might be bundled (depending on bundler)
+const { DateTime } = require('chrono-ts');
+```
+
+**Bundle Size**: ESM typically results in smaller bundles in modern environments
+
+#### Migration Strategy
+
+This dual-publish approach supports **gradual migration**:
+1. **Phase 1**: Library works in both environments
+2. **Phase 2**: Users can migrate to ESM at their own pace
+3. **Phase 3**: Future versions can deprecate CJS when ecosystem is ready
+
+#### Industry Examples
+
+Major libraries using dual-publish:
+- **date-fns**: `"exports": { "import": "./esm/index.js", "require": "./index.js" }`
+- **chalk**: `"exports": { "import": "./index.js", "require": "./index.js" }`
+- **lodash**: `"exports": { "import": "./esm/lodash.js", "require": "./index.js" }`
+
+#### Why Not Just ESM?
+
+**ESM-only would break:**
+- Legacy Node.js applications
+- Older bundler configurations
+- Enterprise environments with strict module policies
+- Testing setups that don't support ESM
+
+**Why Not Just CJS?**
+
+**CJS-only would miss:**
+- Modern bundler optimizations
+- Tree shaking benefits
+- Future-proofing for ESM ecosystem
+- Performance improvements in modern environments
+
+#### Implementation Benefits
+
+1. **Zero Configuration**: Works out of the box in any environment
+2. **Automatic Selection**: Node.js/bundlers automatically choose the right format
+3. **Type Safety**: TypeScript types work with both formats
+4. **Testing**: Works with all testing frameworks
+5. **CI/CD**: No special build configuration needed
 
 ## Contributing Guidelines
-
-### Development Setup
-
-```bash
-# Clone repository
-git clone https://github.com/your-org/chrono-ts.git
-cd chrono-ts
-
-# Install dependencies
-npm install
-
-# Run tests
-npm test
-
-# Run type checking
-npm run type-check
-
-# Build project
-npm run build
-```
-
-### Code Style
-
-- Use TypeScript strict mode
-- Follow ESLint configuration
-- Write comprehensive tests for new features
-- Update documentation for API changes
-- Use conventional commits
-
-### Testing Strategy
-
-```typescript
-// Test structure
-describe('Feature Name', () => {
-  test('should handle basic case', () => {
-    // Test basic functionality
-  });
-  
-  test('should handle edge cases', () => {
-    // Test edge cases
-  });
-  
-  test('should handle error conditions', () => {
-    // Test error handling
-  });
-});
-```
-
-### Performance Testing
-
-```typescript
-// Performance benchmarks
-describe('Performance', () => {
-  test('should create DateTime objects quickly', () => {
-    const start = performance.now();
-    for (let i = 0; i < 100000; i++) {
-      DateTime.from("2024-02-29");
-    }
-    const end = performance.now();
-    expect(end - start).toBeLessThan(100); // Should complete in <100ms
-  });
-});
-```
-
-## Known Limitations
-
-### Current Limitations
-
-1. **Browser Support**: Requires ES2015+ (IE11 not supported)
-2. **Timezone Database**: Limited to built-in timezone data
-3. **Locale Support**: Limited to English for natural language parsing
-4. **Memory Usage**: Slightly higher than date-fns due to object-oriented design
-
-### Planned Improvements
-
-1. **Extended Locale Support**: Multi-language natural language parsing
-2. **Custom Timezone Database**: Support for custom timezone definitions
-3. **Performance Optimizations**: Further reduce memory usage and improve speed
-4. **Additional Formats**: Support for more date/time formats
-
-## Roadmap
-
-### Version 2.0 (Q2 2024)
-
-- [ ] Extended locale support (Spanish, French, German, Japanese)
-- [ ] Custom timezone database support
-- [ ] Performance optimizations
-- [ ] Additional date/time formats
-- [ ] Plugin system for extensions
-
-### Version 2.1 (Q3 2024)
-
-- [ ] Advanced recurrence patterns (custom rules)
-- [ ] Better DST handling
-- [ ] Internationalization improvements
-- [ ] Additional utility functions
-
-### Version 3.0 (Q4 2024)
-
-- [ ] Major performance improvements
-- [ ] New API design based on community feedback
-- [ ] Enhanced type safety
-- [ ] Better developer experience
-
-### Long-term Goals
-
-- [ ] WebAssembly version for maximum performance
-- [ ] GraphQL integration
-- [ ] React hooks library
-- [ ] Vue.js integration
-- [ ] Angular integration
-
----
-
-## Support and Community
-
-- **GitHub Issues**: [Report bugs and request features](https://github.com/your-org/chrono-ts/issues)
-- **Discussions**: [Community discussions](https://github.com/your-org/chrono-ts/discussions)
-- **Documentation**: [Full API documentation](https://chrono-ts.dev)
-- **Examples**: [Code examples and recipes](https://chrono-ts.dev/examples)
-
-## License
-
-MIT License - see [LICENSE](LICENSE) file for details. 

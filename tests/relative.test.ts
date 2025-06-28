@@ -25,11 +25,11 @@ describe('DateTime Relative Time Formatting', () => {
     const now = DateTime.now();
     
     // Test singular units
-    expect(now.add(1, TimeUnit.Minutes).fromNow()).toBe('in 1 minute');
-    expect(now.add(1, TimeUnit.Hours).fromNow()).toBe('in 1 hour');
-    expect(now.add(1, TimeUnit.Days).fromNow()).toMatch(/^(in 1 day|tomorrow)$/);
-    expect(now.add(1, TimeUnit.Months).fromNow()).toBe('in 1 month');
-    expect(now.add(1, TimeUnit.Years).fromNow()).toBe('in 1 year');
+    expect(now.add(1, TimeUnit.Minutes).fromNow()).toBe('in a minute');
+    expect(now.add(1, TimeUnit.Hours).fromNow()).toBe('in an hour');
+    expect(now.add(1, TimeUnit.Days).fromNow()).toMatch(/^(in a day|tomorrow)$/);
+    expect(now.add(1, TimeUnit.Months).fromNow()).toBe('in a month');
+    expect(now.add(1, TimeUnit.Years).fromNow()).toBe('in a year');
 
     // Test plural units
     expect(now.add(2, TimeUnit.Minutes).fromNow()).toBe('in 2 minutes');
@@ -42,16 +42,18 @@ describe('DateTime Relative Time Formatting', () => {
   test('should format relative time between two dates', () => {
     const dt1 = DateTime.from('2025-03-19T10:00:00Z');
     const dt2 = DateTime.from('2025-03-19T12:00:00Z');
+    expect(dt1).not.toBeNull();
+    expect(dt2).not.toBeNull();
 
-    expect(dt1.from(dt2)).toBe('in 2 hours');
-    expect(dt2.from(dt1)).toBe('2 hours ago');
+    expect(dt1!.from(dt2!)).toBe('in 2 hours');
+    expect(dt2!.from(dt1!)).toBe('2 hours ago');
   });
 
   test('should support different styles', () => {
     const now = DateTime.now();
     const future = now.add(1, TimeUnit.Hours);
 
-    expect(future.fromNow({ style: 'long' })).toBe('in 1 hour');
+    expect(future.fromNow({ style: 'long' })).toBe('in an hour');
     expect(future.fromNow({ style: 'short' })).toBe('in 1 hr');
     expect(future.fromNow({ style: 'narrow' })).toBe('1h');
   });
@@ -72,9 +74,11 @@ describe('DateTime Relative Time Formatting', () => {
     const now = DateTime.now();
     const midnight = DateTime.from('2024-03-20T00:00:00Z');
     const noon = DateTime.from('2024-03-20T12:00:00Z');
+    expect(midnight).not.toBeNull();
+    expect(noon).not.toBeNull();
 
-    expect(midnight.calendar()).toBe('tomorrow at 00:00');
-    expect(noon.calendar()).toBe('tomorrow at 12:00');
+    expect(midnight!.calendar()).toBe('tomorrow at 00:00');
+    expect(noon!.calendar()).toBe('tomorrow at 12:00');
   });
 
   test('should support different locales', () => {
@@ -113,19 +117,21 @@ describe('DateTime Relative Time Formatting', () => {
 
     // Adding one hour during DST transition
     const afterDST = dstTransition.add(1, TimeUnit.Hours);
-    expect(afterDST.fromNow()).toBe('in 1 hour');
+    expect(afterDST.fromNow()).toBe('in an hour');
   });
 
   test('should handle error cases', () => {
-    expect(() => DateTime.from('invalid-date').fromNow()).toThrow();
-    expect(() => DateTime.from('2024-03-19T12:00:00Z').from(null as any)).toThrow();
+    expect(DateTime.from('invalid-date')?.fromNow()).toBeUndefined();
+    expect(() => DateTime.from('2024-03-19T12:00:00Z')?.from(null as any)).toThrow();
   });
 
   test('should handle to/toNow methods', () => {
     const dt1 = DateTime.from('2025-03-19T10:00:00Z');
     const dt2 = DateTime.from('2025-03-19T12:00:00Z');
+    expect(dt1).not.toBeNull();
+    expect(dt2).not.toBeNull();
 
-    expect(dt2.toNow()).toMatch(/^(in|ago)/);
-    expect(dt2.to(dt1)).toBe('2 hours ago');
+    expect(dt2!.toNow()).toMatch(/^(in|ago)/);
+    expect(dt2!.to(dt1!)).toBe('2 hours ago');
   });
 }); 

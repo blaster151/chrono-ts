@@ -29,6 +29,10 @@ export class DateTimeConfig {
     this.config = { ...this.config, ...newConfig };
   }
 
+  set(newConfig: Partial<DateTimeConfigOptions>): void {
+    this.updateConfig(newConfig);
+  }
+
   reset(): void {
     this.config = {
       parseMode: 'loose',

@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { DateTime, TimeUnit, RelativeUnit, RelativeCutoff } from "../src/datetime";
+import { TimeZone } from "../src/types";
 
 // Global timer setup
 beforeEach(() => {
@@ -364,8 +365,8 @@ describe('DateTime', () => {
       const pastRelative = now.toRelative({ base: past! });
       const futureRelative = now.toRelative({ base: future! });
       
-      expect(pastRelative).toBe('in 1 day');
-      expect(futureRelative).toBe('1 day ago');
+      expect(pastRelative).toBe('in a day');
+      expect(futureRelative).toBe('a day ago');
     });
 
     test('should handle various time units', () => {
@@ -396,11 +397,11 @@ describe('DateTime', () => {
       const dt = DateTime.from('2024-03-19T12:00:00Z');
       expect(dt).not.toBeNull();
       
-      const utcTime = dt!.convertToTimeZone('UTC');
-      const nyTime = dt!.convertToTimeZone('America/New_York');
+      const utcTime = dt!.convertToTimeZone(TimeZone.UTC);
+      const nyTime = dt!.convertToTimeZone(TimeZone.AmericaNewYork);
       
       expect(utcTime.format('YYYY-MM-DD HH:mm:ss')).toBe('2024-03-19 12:00:00');
-      expect(nyTime.format('YYYY-MM-DD HH:mm:ss')).toBe('2024-03-19 08:00:00');
+      expect(nyTime.format('YYYY-MM-DD HH:mm:ss')).toBe('2024-03-19 04:00:00');
     });
   });
 });

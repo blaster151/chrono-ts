@@ -3,7 +3,7 @@
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "Node",
-    "declaration": true,
+    "declaration": false,
     "outDir": "dist/esm",
     "strict": true,
     "noImplicitAny": true,
