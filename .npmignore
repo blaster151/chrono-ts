@@ -1,0 +1,46 @@
+# Source files
+src/
+tests/
+
+# Development files
+.git/
+.gitignore
+.npmignore
+DEVELOPER.md
+jest.config.js
+vitest.config.ts
+
+# TypeScript configs
+tsconfig.json
+tsconfig.cjs.json
+tsconfig.types.json
+
+# Build artifacts (keep dist/ for publishing)
+*.zip
+
+# Development dependencies
+node_modules/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Temporary files
+*.tmp
+*.temp 
