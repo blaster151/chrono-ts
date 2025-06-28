@@ -395,17 +395,223 @@ export class DateTime {
     return parseFlexible(input, true);
   }
 
-  // ✅ Create a recurrence pattern
-  recur(interval?: number, unit?: TimeUnit, maxOccurrences?: number): Recurrence;
-  recur(options?: RecurrenceOptions): Recurrence;
-  recur(intervalOrOptions?: number | RecurrenceOptions, unit?: TimeUnit, maxOccurrences?: number): Recurrence {
-    if (typeof intervalOrOptions === 'number' || intervalOrOptions === undefined) {
-      return new Recurrence(this, { interval: intervalOrOptions, unit, maxOccurrences });
+  /**
+   * Parse and normalize recurrence arguments to a canonical RecurrenceOptions object
+   */
+  private static parseRecurArgs(...args: [number, TimeUnit] | [RecurrenceOptions] | [number, TimeUnit, number]): RecurrenceOptions {
+    if (typeof args[0] === 'object') {
+      return args[0];
     }
-    return new Recurrence(this, intervalOrOptions);
+
+    const [interval, unit, maxOccurrences] = args;
+    return { interval, unit, maxOccurrences };
   }
 
-  format(pattern: string): string {
+  recur(...args: [number, TimeUnit] | [RecurrenceOptions] | [number, TimeUnit, number]): Recurrence {
+    const options = DateTime.parseRecurArgs(...args);
+    return new Recurrence(this, options);
+  }
+
+  /**
+   * Normalize arguments for add(...)
+   */
+  private static parseAddArgs(...args: [number, TimeUnit] | [Duration]): { value?: number, unit?: TimeUnit, duration?: Duration } {
+    if (args[0] instanceof Duration) {
+      return { duration: args[0] };
+    }
+    const [value, unit] = args;
+    return { value, unit };
+  }
+
+  /**
+   * Normalize arguments for diff(...)
+   */
+  private static parseDiffArgs(...args: [DateTime] | [DateTime, TimeUnit]): { other: DateTime, unit?: TimeUnit } {
+    const [other, unit] = args;
+    return { other, unit };
+  }
+
+  /**
+   * Normalize arguments for format(...)
+   */
+  private static parseFormatArgs(...args: [string] | [string, any]): { pattern: string, options?: any } {
+    const [pattern, options] = args;
+    return { pattern, options };
+  }
+
+  add(...args: [number, TimeUnit] | [Duration]): DateTime {
+    const { value, unit, duration } = DateTime.parseAddArgs(...args);
+    if (duration) {
+      // Existing Duration logic
+      const hasCalendarUnits = duration.getYears() !== 0 || duration.getMonths() !== 0;
+      if (hasCalendarUnits) {
+        let dt: DateTime = this;
+        const years = duration.getYears();
+        const months = duration.getMonths();
+        const weeks = duration.getWeeks();
+        const days = duration.getDays();
+        const hours = duration.getHours();
+        const minutes = duration.getMinutes();
+        const seconds = duration.getSeconds();
+        const ms = duration.getMilliseconds();
+        if (years !== 0) dt = dt.add(years, TimeUnit.Years);
+        if (months !== 0) dt = dt.add(months, TimeUnit.Months);
+        if (weeks !== 0) dt = dt.add(weeks, TimeUnit.Weeks);
+        if (days !== 0) dt = dt.add(days, TimeUnit.Days);
+        let date = new Date(dt.date);
+        let totalMs = hours * 3600000 + minutes * 60000 + seconds * 1000 + ms;
+        if (totalMs) date.setTime(date.getTime() + totalMs);
+        return new DateTime(date, this.isUTC);
+      } else {
+        const totalMs = duration.as(TimeUnit.Milliseconds);
+        const date = new Date(this.date);
+        date.setTime(date.getTime() + totalMs);
+        return new DateTime(date, this.isUTC);
+      }
+    }
+    // Existing number + unit logic
+    const date = new Date(this.date);
+    switch (unit) {
+      case TimeUnit.Milliseconds:
+        date.setMilliseconds(date.getMilliseconds() + value!);
+        break;
+      case TimeUnit.Seconds:
+        date.setSeconds(date.getSeconds() + value!);
+        break;
+      case TimeUnit.Minutes:
+        date.setMinutes(date.getMinutes() + value!);
+        break;
+      case TimeUnit.Hours: {
+        const originalOffset = date.getTimezoneOffset();
+        date.setHours(date.getHours() + value!);
+        const newOffset = date.getTimezoneOffset();
+        if (value === 1 && newOffset !== originalOffset) {
+          if (newOffset > originalOffset) {
+            date.setTime(date.getTime() - (newOffset - originalOffset) * 60 * 1000);
+          }
+        }
+        break;
+      }
+      case TimeUnit.Days:
+        date.setDate(date.getDate() + value!);
+        break;
+      case TimeUnit.Weeks:
+        date.setDate(date.getDate() + value! * 7);
+        break;
+      case TimeUnit.Months:
+        const monthCurrentMonth = this.isUTC ? date.getUTCMonth() : date.getMonth();
+        const monthCurrentDate = this.isUTC ? date.getUTCDate() : date.getDate();
+        const monthTargetMonth = monthCurrentMonth + value!;
+        const monthTargetYear = this.isUTC ? date.getUTCFullYear() : date.getFullYear();
+        const lastDayOfCurrentMonth = new Date(monthTargetYear, monthCurrentMonth + 1, 0).getDate();
+        const lastDayOfTargetMonth = new Date(monthTargetYear, monthTargetMonth + 1, 0).getDate();
+        if (monthCurrentMonth === 1 && monthCurrentDate === 29) {
+          const isCurrentLeap = monthTargetYear % 4 === 0 && (monthTargetYear % 100 !== 0 || monthTargetYear % 400 === 0);
+          if (isCurrentLeap) {
+            if (this.isUTC) {
+              date.setUTCFullYear(monthTargetYear, monthTargetMonth, monthCurrentDate);
+            } else {
+              date.setFullYear(monthTargetYear, monthTargetMonth, monthCurrentDate);
+            }
+          } else {
+            if (this.isUTC) {
+              date.setUTCFullYear(monthTargetYear, 1, 28);
+            } else {
+              date.setFullYear(monthTargetYear, 1, 28);
+            }
+            if (monthTargetMonth > 1) {
+              if (this.isUTC) {
+                date.setUTCMonth(monthTargetMonth);
+              } else {
+                date.setMonth(monthTargetMonth);
+              }
+            }
+          }
+        } else {
+          const targetDate = Math.min(monthCurrentDate, lastDayOfTargetMonth);
+          if (this.isUTC) {
+            date.setUTCFullYear(monthTargetYear, monthTargetMonth, targetDate);
+          } else {
+            date.setFullYear(monthTargetYear, monthTargetMonth, targetDate);
+          }
+        }
+        break;
+      case TimeUnit.Years:
+        const yearCurrentYear = this.isUTC ? date.getUTCFullYear() : date.getFullYear();
+        const yearCurrentMonth = this.isUTC ? date.getUTCMonth() : date.getMonth();
+        const yearCurrentDate = this.isUTC ? date.getUTCDate() : date.getDate();
+        const yearTargetYear = yearCurrentYear + value!;
+        if (yearCurrentMonth === 1 && yearCurrentDate === 29) {
+          const isCurrentLeap = yearCurrentYear % 4 === 0 && (yearCurrentYear % 100 !== 0 || yearCurrentYear % 400 === 0);
+          const isTargetLeap = yearTargetYear % 4 === 0 && (yearTargetYear % 100 !== 0 || yearTargetYear % 400 === 0);
+          if (isCurrentLeap && !isTargetLeap) {
+            if (this.isUTC) {
+              date.setUTCFullYear(yearTargetYear, 1, 28);
+            } else {
+              date.setFullYear(yearTargetYear, 1, 28);
+            }
+            break;
+          }
+        }
+        if (this.isUTC) {
+          date.setUTCFullYear(yearTargetYear);
+        } else {
+          date.setFullYear(yearTargetYear);
+        }
+        break;
+      default:
+        throw new Error(`Invalid time unit: ${unit}`);
+    }
+    return new DateTime(date, this.isUTC);
+  }
+
+  diff(...args: [DateTime] | [DateTime, TimeUnit]): Duration | number {
+    const { other, unit } = DateTime.parseDiffArgs(...args);
+    // For UTC dates, use simple millisecond difference
+    if (this.isUTC && other.isUTC) {
+      const diffMs = this.getTime() - other.getTime();
+      if (!unit) {
+        return Duration.fromMillisecondsWithCalendarUnits(diffMs);
+      }
+      const duration = Duration.from(diffMs, TimeUnit.Milliseconds);
+      return duration.as(unit);
+    }
+    // For local dates, we need to handle DST transitions
+    const thisTime = this.getTime();
+    const otherTime = other.getTime();
+    let diffMs = thisTime - otherTime;
+    const thisDST = this.isInDST() ? 1 : 0;
+    const otherDST = other.isInDST() ? 1 : 0;
+    if (thisDST !== otherDST) {
+      diffMs += (thisDST - otherDST) * 3600000;
+    }
+    const duration = Duration.from(diffMs, TimeUnit.Milliseconds);
+    if (!unit) {
+      return Duration.fromMillisecondsWithCalendarUnits(diffMs);
+    }
+    if (unit === TimeUnit.Days) {
+      const thisYear = this.isUTC ? this.date.getUTCFullYear() : this.date.getFullYear();
+      const otherYear = other.isUTC ? other.date.getUTCFullYear() : other.date.getFullYear();
+      let leapDays = 0;
+      const startYear = Math.min(thisYear, otherYear);
+      const endYear = Math.max(thisYear, otherYear);
+      for (let year = startYear; year <= endYear; year++) {
+        if (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) {
+          const leapDate = new Date(Date.UTC(year, 1, 29));
+          if (leapDate.getTime() >= Math.min(thisTime, otherTime) && 
+              leapDate.getTime() <= Math.max(thisTime, otherTime)) {
+            leapDays++;
+          }
+        }
+      }
+      const days = Math.abs(duration.as(TimeUnit.Days));
+      return otherTime > thisTime ? days : -days;
+    }
+    return duration.as(unit);
+  }
+
+  format(...args: [string] | [string, any]): string {
+    const { pattern, options } = DateTime.parseFormatArgs(...args);
     console.log('[DateTime.format] Pattern:', pattern);
     console.log('[DateTime.format] Date timestamp:', this.date.getTime());
     console.log('[DateTime.format] Date ISO:', this.date.toISOString());
@@ -414,13 +620,9 @@ export class DateTime {
     console.log('[DateTime.format] Is UTC:', this.isUTC);
     console.log('[DateTime.format] Local hours:', this.date.getHours());
     console.log('[DateTime.format] UTC hours:', this.date.getUTCHours());
-
-    // For UTC dates, we should use the date as is since it's already in UTC
     if (this.isUTC) {
       return formatDate(this.date, pattern, this.isUTC);
     }
-
-    // For non-UTC dates, use the date as is since it's already in local time
     return formatDate(this.date, pattern, this.isUTC);
   }
 
@@ -441,163 +643,6 @@ export class DateTime {
 
   getDay(): number {
     return this.isUTC ? this.date.getUTCDay() : this.date.getDay();
-  }
-
-  // ✅ Add time with overloads for Duration support
-  add(valueOrDuration: number | Duration, unit?: TimeUnit): DateTime {
-    // Handle Duration object
-    if (valueOrDuration instanceof Duration) {
-      const duration = valueOrDuration as Duration;
-      
-      // Check if this is a calendar-based duration (has years or months)
-      const hasCalendarUnits = duration.getYears() !== 0 || duration.getMonths() !== 0;
-      
-      if (hasCalendarUnits) {
-        // Calendar-aware addition: years, months, weeks, days
-        let dt: DateTime = this;
-        const years = duration.getYears();
-        const months = duration.getMonths();
-        const weeks = duration.getWeeks();
-        const days = duration.getDays();
-        const hours = duration.getHours();
-        const minutes = duration.getMinutes();
-        const seconds = duration.getSeconds();
-        const ms = duration.getMilliseconds();
-        if (years !== 0) dt = dt.add(years, TimeUnit.Years);
-        if (months !== 0) dt = dt.add(months, TimeUnit.Months);
-        if (weeks !== 0) dt = dt.add(weeks, TimeUnit.Weeks);
-        if (days !== 0) dt = dt.add(days, TimeUnit.Days);
-        // For time units, use ms math to avoid DST/calendar issues
-        let date = new Date(dt.date);
-        let totalMs = hours * 3600000 + minutes * 60000 + seconds * 1000 + ms;
-        if (totalMs) date.setTime(date.getTime() + totalMs);
-        return new DateTime(date, this.isUTC);
-      } else {
-        // For non-calendar durations, use millisecond-based addition
-        const totalMs = duration.as(TimeUnit.Milliseconds);
-        const date = new Date(this.date);
-        date.setTime(date.getTime() + totalMs);
-        return new DateTime(date, this.isUTC);
-      }
-    }
-    
-    // Handle number + unit (existing functionality)
-    const value = valueOrDuration as number;
-    const date = new Date(this.date);
-    
-    switch (unit) {
-      case TimeUnit.Milliseconds:
-        date.setMilliseconds(date.getMilliseconds() + value);
-        break;
-      case TimeUnit.Seconds:
-        date.setSeconds(date.getSeconds() + value);
-        break;
-      case TimeUnit.Minutes:
-        date.setMinutes(date.getMinutes() + value);
-        break;
-      case TimeUnit.Hours: {
-        // Save the original offset
-        const originalOffset = date.getTimezoneOffset();
-        date.setHours(date.getHours() + value);
-        // After setting, check if the offset changed (DST transition)
-        const newOffset = date.getTimezoneOffset();
-        if (value === 1 && newOffset !== originalOffset) {
-          // If we fell back (offset increased), and the local hour is repeated, set to the repeated hour
-          if (newOffset > originalOffset) {
-            // Go back by the offset difference to get the second instance of the repeated hour
-            date.setTime(date.getTime() - (newOffset - originalOffset) * 60 * 1000);
-          }
-        }
-        break;
-      }
-      case TimeUnit.Days:
-        date.setDate(date.getDate() + value);
-        break;
-      case TimeUnit.Weeks:
-        date.setDate(date.getDate() + value * 7);
-        break;
-      case TimeUnit.Months:
-        // Handle month-end edge cases properly
-        const monthCurrentMonth = this.isUTC ? date.getUTCMonth() : date.getMonth();
-        const monthCurrentDate = this.isUTC ? date.getUTCDate() : date.getDate();
-        const monthTargetMonth = monthCurrentMonth + value;
-        const monthTargetYear = this.isUTC ? date.getUTCFullYear() : date.getFullYear();
-        
-        // Check if we're on the last day of the current month
-        const lastDayOfCurrentMonth = new Date(monthTargetYear, monthCurrentMonth + 1, 0).getDate();
-        const lastDayOfTargetMonth = new Date(monthTargetYear, monthTargetMonth + 1, 0).getDate();
-        
-        // Special handling for February 29th in leap years
-        if (monthCurrentMonth === 1 && monthCurrentDate === 29) { // February is month 1 in JS
-          const isCurrentLeap = monthTargetYear % 4 === 0 && (monthTargetYear % 100 !== 0 || monthTargetYear % 400 === 0);
-          if (isCurrentLeap) {
-            // Feb 29 in leap year -> same day in target month (e.g., Mar 29)
-            if (this.isUTC) {
-              date.setUTCFullYear(monthTargetYear, monthTargetMonth, monthCurrentDate);
-            } else {
-              date.setFullYear(monthTargetYear, monthTargetMonth, monthCurrentDate);
-            }
-          } else {
-            // Feb 29 in leap year -> Feb 28 in non-leap year, then add months
-            if (this.isUTC) {
-              date.setUTCFullYear(monthTargetYear, 1, 28);
-            } else {
-              date.setFullYear(monthTargetYear, 1, 28);
-            }
-            // Now add the remaining months
-            if (monthTargetMonth > 1) {
-              if (this.isUTC) {
-                date.setUTCMonth(monthTargetMonth);
-              } else {
-                date.setMonth(monthTargetMonth);
-              }
-            }
-          }
-        } else {
-          // Standard month addition - preserve the day of month when possible
-          // But if the target month has fewer days, use the last day of the target month
-          const targetDate = Math.min(monthCurrentDate, lastDayOfTargetMonth);
-          if (this.isUTC) {
-            date.setUTCFullYear(monthTargetYear, monthTargetMonth, targetDate);
-          } else {
-            date.setFullYear(monthTargetYear, monthTargetMonth, targetDate);
-          }
-        }
-        break;
-      case TimeUnit.Years:
-        // Handle leap year transitions properly
-        const yearCurrentYear = this.isUTC ? date.getUTCFullYear() : date.getFullYear();
-        const yearCurrentMonth = this.isUTC ? date.getUTCMonth() : date.getMonth();
-        const yearCurrentDate = this.isUTC ? date.getUTCDate() : date.getDate();
-        const yearTargetYear = yearCurrentYear + value;
-        
-        // Check if we're dealing with February 29th in a leap year
-        if (yearCurrentMonth === 1 && yearCurrentDate === 29) { // February is month 1 in JS
-          const isCurrentLeap = yearCurrentYear % 4 === 0 && (yearCurrentYear % 100 !== 0 || yearCurrentYear % 400 === 0);
-          const isTargetLeap = yearTargetYear % 4 === 0 && (yearTargetYear % 100 !== 0 || yearTargetYear % 400 === 0);
-          
-          if (isCurrentLeap && !isTargetLeap) {
-            // Feb 29 in leap year -> Feb 28 in non-leap year
-            if (this.isUTC) {
-              date.setUTCFullYear(yearTargetYear, 1, 28);
-            } else {
-              date.setFullYear(yearTargetYear, 1, 28);
-            }
-            break;
-          }
-        }
-        
-        // Standard year addition
-        if (this.isUTC) {
-          date.setUTCFullYear(yearTargetYear);
-        } else {
-          date.setFullYear(yearTargetYear);
-        }
-        break;
-      default:
-        throw new Error(`Invalid time unit: ${unit}`);
-    }
-    return new DateTime(date, this.isUTC);
   }
 
   // ✅ Subtract time with overloads for Duration support
@@ -632,81 +677,7 @@ export class DateTime {
     return this.add(-(valueOrDuration as number), unit!);
   }
 
-// ✅ Overload signatures
-
-  diff(other: DateTime): Duration;
-  diff(other: DateTime, unit: TimeUnit): number;
-  diff(other: DateTime, unit?: TimeUnit): Duration | number {
-    // For UTC dates, use simple millisecond difference
-    if (this.isUTC && other.isUTC) {
-      const diffMs = this.getTime() - other.getTime();
-      if (!unit) {
-        return Duration.fromMillisecondsWithCalendarUnits(diffMs);
-      }
-      const duration = Duration.from(diffMs, TimeUnit.Milliseconds);
-      return duration.as(unit);
-    }
-
-    // For local dates, we need to handle DST transitions
-    const thisTime = this.getTime();
-    const otherTime = other.getTime();
-    
-    // Calculate the raw difference in milliseconds
-    let diffMs = thisTime - otherTime;
-    
-    // Adjust for DST transitions
-    const thisDST = this.isInDST() ? 1 : 0;
-    const otherDST = other.isInDST() ? 1 : 0;
-    if (thisDST !== otherDST) {
-      // If we're crossing a DST boundary, adjust the difference
-      diffMs += (thisDST - otherDST) * 3600000; // Add/subtract 1 hour
-    }
-
-    // Create duration from adjusted millisecond difference
-    const duration = Duration.from(diffMs, TimeUnit.Milliseconds);
-
-    // If no unit specified, return the Duration object
-    if (!unit) {
-      // For Duration objects, try to create one with calendar units for better accuracy
-      return Duration.fromMillisecondsWithCalendarUnits(diffMs);
-    }
-
-    // For days, handle leap years
-    if (unit === TimeUnit.Days) {
-      const thisYear = this.isUTC ? this.date.getUTCFullYear() : this.date.getFullYear();
-      const otherYear = other.isUTC ? other.date.getUTCFullYear() : other.date.getFullYear();
-      
-      // Count actual leap days between dates
-      let leapDays = 0;
-      const startYear = Math.min(thisYear, otherYear);
-      const endYear = Math.max(thisYear, otherYear);
-      
-      for (let year = startYear; year <= endYear; year++) {
-        // Check if February 29 of this year falls between our dates
-        if (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) {
-          const leapDate = new Date(Date.UTC(year, 1, 29)); // February is 1 in JS
-          if (leapDate.getTime() >= Math.min(thisTime, otherTime) && 
-              leapDate.getTime() <= Math.max(thisTime, otherTime)) {
-            leapDays++;
-          }
-        }
-      }
-      
-      // Calculate raw days difference
-      const days = Math.abs(duration.as(TimeUnit.Days));
-      
-      // When calculating days between dates:
-      // 1. Get the absolute difference in days
-      // 2. Apply the sign based on direction:
-      //    - Positive if going from dt1 to dt2 (dt2 is later)
-      //    - Negative if going from dt2 to dt1 (dt2 is earlier)
-      // Note: We don't need to add leap days because they're already included in the raw difference
-      return otherTime > thisTime ? days : -days;
-    }
-
-    // For other units, use the duration's as method
-    return duration.as(unit);
-  }
+  // ✅ Overload signatures
 
   // ✅ Check if this DateTime is in a leap year
   isInLeapYear(): boolean {

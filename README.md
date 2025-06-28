@@ -1,3 +1,7 @@
+🧪 **Pre-release Notice**
+
+chrono-ts is currently in 0.x and the API may change as features stabilize. We welcome feedback and contributions!
+
 # chrono-ts
 
 A TypeScript library for date and time manipulation, inspired by Moment.js but with a modern, immutable API.

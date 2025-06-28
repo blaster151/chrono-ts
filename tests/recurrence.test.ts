@@ -994,3 +994,27 @@ test('should support get(n) syntax with complex patterns', () => {
     expect(date.getYear()).toBe(2024);
   });
 });
+
+test('should work with both positional and object-based overloads after refactoring', () => {
+  const startDate = DateTime.from("2024-03-19")!;
+  
+  // Test positional overload
+  const recur1 = startDate.recur(1, TimeUnit.Days);
+  const dates1 = recur1.get(3);
+  
+  // Test object-based overload
+  const recur2 = startDate.recur({ interval: 1, unit: TimeUnit.Days });
+  const dates2 = recur2.get(3);
+  
+  // Both should produce the same result
+  expect(dates1).toEqual(dates2);
+  expect(dates1).toHaveLength(3);
+  expect(dates1[0].format('YYYY-MM-DD')).toBe('2024-03-19');
+  expect(dates1[1].format('YYYY-MM-DD')).toBe('2024-03-20');
+  expect(dates1[2].format('YYYY-MM-DD')).toBe('2024-03-21');
+  
+  // Test with maxOccurrences in object
+  const recur3 = startDate.recur({ interval: 1, unit: TimeUnit.Days, maxOccurrences: 2 });
+  const dates3 = recur3.get();
+  expect(dates3).toHaveLength(2);
+});
