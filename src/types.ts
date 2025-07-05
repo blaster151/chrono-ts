@@ -76,6 +76,7 @@ export enum TimeZone {
   UTC = 'UTC',
   AmericaNewYork = 'America/New_York',
   AmericaLosAngeles = 'America/Los_Angeles',
+  AmericaStJohns = 'America/St_Johns', // Newfoundland Time (UTC-3:30)
   EuropeAmsterdam = 'Europe/Amsterdam',
   EuropeLondon = 'Europe/London',
   AsiaTokyo = 'Asia/Tokyo',

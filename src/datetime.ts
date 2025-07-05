@@ -1,8 +1,8 @@
 import { Recurrence, RecurrenceOptions } from "./recurrence";
 import { Duration } from './duration';
 import { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions, Frequency, WeekDay, TimeZone } from './types';
-import { formatDate, formatToLocaleString, getTimeZoneOffset } from './formatting';
-import { parseFromSQL, parseFlexible, parseISO, parseRFC2822, lastSuccessfulSQLFormat } from './parsing';
+import { formatDate, formatToLocaleString, getTimeZoneOffset, formatRFC7231, formatRFC3339, formatISO9075, formatIntl } from './formatting';
+import { parseFromSQL, parseFlexible, parseISO, parseRFC2822, lastSuccessfulSQLFormat, parseAnyFormat, parseRFC7231, parseRFC3339, parseISO9075 } from './parsing';
 import { convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
 import { DateTimeConfig } from './config';
 
@@ -612,14 +612,7 @@ export class DateTime {
 
   format(...args: [string] | [string, any]): string {
     const { pattern, options } = DateTime.parseFormatArgs(...args);
-    console.log('[DateTime.format] Pattern:', pattern);
-    console.log('[DateTime.format] Date timestamp:', this.date.getTime());
-    console.log('[DateTime.format] Date ISO:', this.date.toISOString());
-    console.log('[DateTime.format] Date local:', this.date.toString());
-    console.log('[DateTime.format] Date UTC:', this.date.toUTCString());
-    console.log('[DateTime.format] Is UTC:', this.isUTC);
-    console.log('[DateTime.format] Local hours:', this.date.getHours());
-    console.log('[DateTime.format] UTC hours:', this.date.getUTCHours());
+
     if (this.isUTC) {
       return formatDate(this.date, pattern, this.isUTC);
     }
@@ -1265,9 +1258,9 @@ export class DateTime {
       return format(locale === 'es' ? 'hora' : 'hour', Math.round(hours));
     }
     if (days < 30) {
-      console.log('[fromNow fallback DEBUG] days:', days, '| abs(days-1):', Math.abs(days-1), '| locale:', locale);
+
       if (Math.abs(days - 1) < 0.01) {
-        console.log('[fromNow fallback DEBUG] branch: singular');
+        
         if (locale.startsWith('en')) {
           return isFuture ? `${prefix} a day` : `a day ${suffix}`.trim();
         } else if (locale === 'es') {
@@ -1276,7 +1269,7 @@ export class DateTime {
           return isFuture ? `${prefix} 1 day` : `1 day ${suffix}`.trim();
         }
       }
-      console.log('[fromNow fallback DEBUG] branch: plural');
+      
       return format(locale === 'es' ? 'día' : 'day', Math.round(days));
     }
     if (months < 12) {
@@ -1405,49 +1398,113 @@ export class DateTime {
   
 
   calendar(options: { locale?: string } = {}): string {
-    const now = DateTime.now();
-    const today = now.startOf('day');
-    const tomorrow = today.add(1, TimeUnit.Days);
-    const yesterday = today.subtract(1, TimeUnit.Days);
-    const nextWeek = today.add(7, TimeUnit.Days);
-    const lastWeek = today.subtract(7, TimeUnit.Days);
-    
+    const diff = this.diff(DateTime.now(), TimeUnit.Days) as number;
     const { locale = 'en' } = options;
-    const timeFormat = locale === 'es' ? 'HH:mm' : 'HH:mm';
+
+    const dayNames = [
+      { en: 'Sunday', es: 'Domingo', fr: 'Dimanche', de: 'Sonntag' },
+      { en: 'Monday', es: 'Lunes', fr: 'Lundi', de: 'Montag' },
+      { en: 'Tuesday', es: 'Martes', fr: 'Mardi', de: 'Dienstag' },
+      { en: 'Wednesday', es: 'Miércoles', fr: 'Mercredi', de: 'Mittwoch' },
+      { en: 'Thursday', es: 'Jueves', fr: 'Jeudi', de: 'Donnerstag' },
+      { en: 'Friday', es: 'Viernes', fr: 'Vendredi', de: 'Freitag' },
+      { en: 'Saturday', es: 'Sábado', fr: 'Samedi', de: 'Samstag' }
+    ];
+
+    const monthNames = [
+      { en: 'January', es: 'enero', fr: 'janvier', de: 'Januar' },
+      { en: 'February', es: 'febrero', fr: 'février', de: 'Februar' },
+      { en: 'March', es: 'marzo', fr: 'mars', de: 'März' },
+      { en: 'April', es: 'abril', fr: 'avril', de: 'April' },
+      { en: 'May', es: 'mayo', fr: 'mai', de: 'Mai' },
+      { en: 'June', es: 'junio', fr: 'juin', de: 'Juni' },
+      { en: 'July', es: 'julio', fr: 'juillet', de: 'Juli' },
+      { en: 'August', es: 'agosto', fr: 'août', de: 'August' },
+      { en: 'September', es: 'septiembre', fr: 'septembre', de: 'September' },
+      { en: 'October', es: 'octubre', fr: 'octobre', de: 'Oktober' },
+      { en: 'November', es: 'noviembre', fr: 'novembre', de: 'November' },
+      { en: 'December', es: 'diciembre', fr: 'décembre', de: 'Dezember' }
+    ];
+
+    const dayName = dayNames[this.getDay()][locale as keyof typeof dayNames[0]] || dayNames[this.getDay()].en;
+    const monthName = monthNames[this.getMonth()][locale as keyof typeof monthNames[0]] || monthNames[this.getMonth()].en;
+
+    if (diff === 0) return locale === 'en' ? 'Today' : locale === 'es' ? 'Hoy' : locale === 'fr' ? "Aujourd'hui" : 'Heute';
+    if (diff === 1) return locale === 'en' ? 'Tomorrow' : locale === 'es' ? 'Mañana' : locale === 'fr' ? 'Demain' : 'Morgen';
+    if (diff === -1) return locale === 'en' ? 'Yesterday' : locale === 'es' ? 'Ayer' : locale === 'fr' ? 'Hier' : 'Gestern';
+    if (diff > 1 && diff <= 7) return dayName;
+    if (diff < -1 && diff >= -7) return locale === 'en' ? `Last ${dayName}` : `${dayName} ${locale === 'es' ? 'pasado' : locale === 'fr' ? 'dernier' : 'letzten'}`;
+
+    return `${dayName}, ${monthName} ${this.getDate()}`;
+  }
+
+  /**
+   * Find the nearest occurrence of a specific weekday to this date
+   * @param weekday - The target weekday (0=Sunday, 1=Monday, ..., 6=Saturday) or weekday name
+   * @param direction - 'forward', 'backward', or 'nearest' (default: 'nearest')
+   */
+  nearestWeekday(weekday: number | string, direction: 'forward' | 'backward' | 'nearest' = 'nearest'): DateTime {
+    let targetDay: number;
     
-    // Compare this date with today, tomorrow, yesterday
-    const thisDay = this.startOf('day');
-    
-    if (thisDay.isSame(today, 'day')) {
-      if (locale === 'es') return `hoy a las ${this.format(timeFormat)}`;
-      if (locale.startsWith('fr')) return `aujourd'hui à ${this.format(timeFormat)}`;
-      return `today at ${this.format(timeFormat)}`;
-    }
-    if (thisDay.isSame(tomorrow, 'day')) {
-      if (locale === 'es') return `mañana a las ${this.format(timeFormat)}`;
-      if (locale.startsWith('fr')) return `demain à ${this.format(timeFormat)}`;
-      return `tomorrow at ${this.format(timeFormat)}`;
-    }
-    if (thisDay.isSame(yesterday, 'day')) {
-      if (locale === 'es') return `ayer a las ${this.format(timeFormat)}`;
-      if (locale.startsWith('fr')) return `hier à ${this.format(timeFormat)}`;
-      return `yesterday at ${this.format(timeFormat)}`;
-    }
-    if (thisDay.isAfter(lastWeek) && thisDay.isBefore(today)) {
-      return `last ${this.format('dddd')} at ${this.format(timeFormat)}`;
-    }
-    if (thisDay.isAfter(today) && thisDay.isBefore(nextWeek)) {
-      return `${this.format('dddd')} at ${this.format(timeFormat)}`;
-    }
-    // If exactly 7 days after today, return 'next <weekday> at <time>'
-    if (thisDay.getTime() === nextWeek.getTime()) {
-      if (locale === 'es') {
-        return `el próximo ${this.format('dddd')} a las ${this.format(timeFormat)}`;
-      } else {
-        return `next ${this.format('dddd')} at ${this.format(timeFormat)}`;
+    if (typeof weekday === 'string') {
+      const dayMap: Record<string, number> = {
+        'sunday': 0, 'sun': 0,
+        'monday': 1, 'mon': 1,
+        'tuesday': 2, 'tue': 2, 'tues': 2,
+        'wednesday': 3, 'wed': 3,
+        'thursday': 4, 'thu': 4, 'thur': 4, 'thurs': 4,
+        'friday': 5, 'fri': 5,
+        'saturday': 6, 'sat': 6
+      };
+      targetDay = dayMap[weekday.toLowerCase()];
+      if (targetDay === undefined) {
+        throw new Error(`Invalid weekday: ${weekday}. Use 0-6 or weekday names like 'monday', 'tuesday', etc.`);
       }
+    } else {
+      if (isNaN(weekday) || !isFinite(weekday) || weekday < 0 || weekday > 6) {
+        throw new Error('Weekday must be between 0 (Sunday) and 6 (Saturday)');
+      }
+      targetDay = weekday;
     }
-    return this.format('YYYY-MM-DD HH:mm');
+
+    const currentDay = this.getDay();
+    
+    if (currentDay === targetDay) {
+      return this; // Already on the target weekday
+    }
+
+    // Calculate days forward and backward
+    const daysForward = (targetDay - currentDay + 7) % 7;
+    const daysBackward = (currentDay - targetDay + 7) % 7;
+
+    switch (direction) {
+      case 'forward':
+        return this.add(daysForward, TimeUnit.Days);
+      case 'backward':
+        return this.subtract(daysBackward, TimeUnit.Days);
+      case 'nearest':
+      default:
+        // Choose the direction with fewer days
+        if (daysForward <= daysBackward) {
+          return this.add(daysForward, TimeUnit.Days);
+        } else {
+          return this.subtract(daysBackward, TimeUnit.Days);
+        }
+    }
+  }
+
+  /**
+   * Alias for nearestWeekday with forward direction
+   */
+  nextWeekday(weekday: number | string): DateTime {
+    return this.nearestWeekday(weekday, 'forward');
+  }
+
+  /**
+   * Alias for nearestWeekday with backward direction
+   */
+  previousWeekday(weekday: number | string): DateTime {
+    return this.nearestWeekday(weekday, 'backward');
   }
 
   // ✅ Compare dates with overloads
@@ -1653,11 +1710,11 @@ export class DateTime {
   }
 
   getMonth(): number {
-    return this.date.getMonth();
+    return this.isUTC ? this.date.getUTCMonth() : this.date.getMonth();
   }
 
   getYear(): number {
-    return this.date.getFullYear();
+    return this.isUTC ? this.date.getUTCFullYear() : this.date.getFullYear();
   }
 
   toDate(): Date {
@@ -1707,6 +1764,65 @@ export class DateTime {
 
   static resetNow(): void {
     DateTime._nowFn = () => new Date();
+  }
+
+  /**
+   * Format as RFC7231 (HTTP-date format)
+   * Example: "Sun, 06 Nov 1994 08:49:37 GMT"
+   */
+  toRFC7231(): string {
+    return formatRFC7231(this.date);
+  }
+
+  /**
+   * Format as RFC3339 (Internet date/time format)
+   * Example: "1996-12-19T16:39:57-08:00" or "1996-12-19T16:39:57Z"
+   */
+  toRFC3339(includeOffset: boolean = true): string {
+    return formatRFC3339(this.date, includeOffset);
+  }
+
+  /**
+   * Format as ISO9075 (SQL standard timestamp format)
+   * Example: "1994-11-06 08:49:37"
+   */
+  toISO9075(includeTime: boolean = true): string {
+    return formatISO9075(this.date, includeTime);
+  }
+
+  /**
+   * Format using enhanced Intl.DateTimeFormat with presets
+   */
+  toIntl(preset: string, locale: string = 'en-US'): string {
+    return formatIntl(this.date, preset, locale);
+  }
+
+  /**
+   * Parse from any supported format standard
+   */
+  static fromAnyFormat(input: string): DateTime | null {
+    return parseAnyFormat(input);
+  }
+
+  /**
+   * Parse RFC7231 format
+   */
+  static fromRFC7231(input: string): DateTime | null {
+    return parseRFC7231(input);
+  }
+
+  /**
+   * Parse RFC3339 format
+   */
+  static fromRFC3339(input: string): DateTime | null {
+    return parseRFC3339(input);
+  }
+
+  /**
+   * Parse ISO9075 format
+   */
+  static fromISO9075(input: string): DateTime | null {
+    return parseISO9075(input);
   }
 }
 

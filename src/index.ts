@@ -28,13 +28,21 @@ export {
   parseFromSQL, 
   parseFlexible, 
   parseISO, 
-  parseRFC2822 
+  parseRFC2822,
+  parseRFC7231,
+  parseRFC3339, 
+  parseISO9075,
+  parseAnyFormat
 } from './parsing';
 
 // Formatting functions
 export { 
   formatDate, 
-  formatToLocaleString 
+  formatToLocaleString,
+  formatRFC7231,
+  formatRFC3339,
+  formatISO9075,
+  formatIntl
 } from './formatting';
 
 // Configuration
@@ -56,4 +64,12 @@ export {
 export { isHoliday, getHolidayName } from './holidays';
 
 // Utility functions
-export { isValidDate, parseDate, cloneDate } from './utils'; 
+export { 
+  isValidDate, 
+  parseDate, 
+  cloneDate, 
+  getDaysInQuarter, 
+  daysToWeeks, 
+  getWeeksInMonth, 
+  isWithinInterval 
+} from './utils'; 
