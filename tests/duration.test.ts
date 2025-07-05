@@ -326,4 +326,233 @@ describe('Duration', () => {
       expect(negative.as(TimeUnit.Milliseconds)).toBeLessThan(0);
     });
   });
+
+  describe('Duration Parsing - New Features', () => {
+    describe('ISO 8601 Duration Format Support', () => {
+      test('should parse basic ISO 8601 durations', () => {
+        // Basic formats
+        expect(Duration.parse("P1D")?.as(TimeUnit.Days)).toBe(1);
+        expect(Duration.parse("PT1H")?.as(TimeUnit.Hours)).toBe(1);
+        expect(Duration.parse("PT30M")?.as(TimeUnit.Minutes)).toBe(30);
+        expect(Duration.parse("PT45S")?.as(TimeUnit.Seconds)).toBe(45);
+        expect(Duration.parse("P1W")?.as(TimeUnit.Weeks)).toBe(1);
+        expect(Duration.parse("P1M")?.as(TimeUnit.Months)).toBe(1);
+        expect(Duration.parse("P1Y")?.as(TimeUnit.Years)).toBe(1);
+      });
+
+      test('should parse combined ISO 8601 durations', () => {
+        // Combined date and time
+        expect(Duration.parse("P1DT3H")?.as(TimeUnit.Hours)).toBe(27); // 1 day + 3 hours
+        expect(Duration.parse("P1DT1H30M")?.as(TimeUnit.Minutes)).toBe(1530); // 1 day + 1.5 hours
+        expect(Duration.parse("PT1H30M10S")?.as(TimeUnit.Seconds)).toBe(5410); // 1.5 hours + 10 seconds
+        
+        // Complex combinations
+        expect(Duration.parse("P1Y2M3DT4H5M6S")).toBeDefined();
+        expect(Duration.parse("P2W3DT12H30M45S")).toBeDefined();
+      });
+
+      test('should parse fractional ISO 8601 durations', () => {
+        // Fractional values (only allowed on smallest unit)
+        expect(Duration.parse("P0.5D")?.as(TimeUnit.Hours)).toBe(12);
+        expect(Duration.parse("PT0.5H")?.as(TimeUnit.Minutes)).toBe(30);
+        expect(Duration.parse("PT1.5M")?.as(TimeUnit.Seconds)).toBe(90);
+        expect(Duration.parse("PT10.5S")?.as(TimeUnit.Milliseconds)).toBe(10500);
+      });
+
+      test('should handle ISO 8601 edge cases', () => {
+        // Zero values
+        expect(Duration.parse("P0D")).toBeDefined();
+        expect(Duration.parse("PT0S")).toBeDefined();
+        
+        // Large values
+        expect(Duration.parse("P365D")?.as(TimeUnit.Days)).toBe(365);
+        expect(Duration.parse("PT3600S")?.as(TimeUnit.Hours)).toBe(1);
+      });
+
+      test('should reject invalid ISO 8601 formats', () => {
+        // Missing P
+        expect(() => Duration.parse("1D")).toThrow();
+        expect(() => Duration.parse("T1H")).toThrow();
+        
+        // Invalid combinations
+        expect(() => Duration.parse("P1.5YT3S")).toThrow(); // Fractional not on smallest unit
+        expect(() => Duration.parse("P1DT")).toThrow(); // T with nothing after
+        expect(() => Duration.parse("P")).toThrow(); // P with nothing after
+        
+        // Invalid characters
+        expect(() => Duration.parse("P1X")).toThrow(); // Invalid unit
+        expect(() => Duration.parse("PT1Q")).toThrow(); // Invalid time unit
+      });
+    });
+
+    describe('Full Word Unit Support', () => {
+      test('should parse full word units (singular)', () => {
+        expect(Duration.parse("1 millisecond")?.as(TimeUnit.Milliseconds)).toBe(1);
+        expect(Duration.parse("1 second")?.as(TimeUnit.Seconds)).toBe(1);
+        expect(Duration.parse("1 minute")?.as(TimeUnit.Minutes)).toBe(1);
+        expect(Duration.parse("1 hour")?.as(TimeUnit.Hours)).toBe(1);
+        expect(Duration.parse("1 day")?.as(TimeUnit.Days)).toBe(1);
+        expect(Duration.parse("1 week")?.as(TimeUnit.Weeks)).toBe(1);
+        expect(Duration.parse("1 month")?.as(TimeUnit.Months)).toBe(1);
+        expect(Duration.parse("1 year")?.as(TimeUnit.Years)).toBe(1);
+      });
+
+      test('should parse full word units (plural)', () => {
+        expect(Duration.parse("2 milliseconds")?.as(TimeUnit.Milliseconds)).toBe(2);
+        expect(Duration.parse("2 seconds")?.as(TimeUnit.Seconds)).toBe(2);
+        expect(Duration.parse("2 minutes")?.as(TimeUnit.Minutes)).toBe(2);
+        expect(Duration.parse("2 hours")?.as(TimeUnit.Hours)).toBe(2);
+        expect(Duration.parse("2 days")?.as(TimeUnit.Days)).toBe(2);
+        expect(Duration.parse("2 weeks")?.as(TimeUnit.Weeks)).toBe(2);
+        expect(Duration.parse("2 months")?.as(TimeUnit.Months)).toBe(2);
+        expect(Duration.parse("2 years")?.as(TimeUnit.Years)).toBe(2);
+      });
+
+      test('should parse combined full word units', () => {
+        expect(Duration.parse("1 day 3 hours")?.as(TimeUnit.Hours)).toBe(27);
+        expect(Duration.parse("2 hours 30 minutes")?.as(TimeUnit.Minutes)).toBe(150);
+        expect(Duration.parse("1 year 6 months")).toBeDefined();
+        expect(Duration.parse("2 weeks 3 days 4 hours")?.as(TimeUnit.Hours)).toBe(364); // 14*24 + 3*24 + 4
+      });
+
+      test('should handle full word units with fractional values', () => {
+        expect(Duration.parse("1.5 hours")?.as(TimeUnit.Minutes)).toBe(90);
+        expect(Duration.parse("2.25 days")?.as(TimeUnit.Hours)).toBe(54);
+        expect(Duration.parse("0.5 minutes")?.as(TimeUnit.Seconds)).toBe(30);
+      });
+
+      test('should be case insensitive for full words', () => {
+        expect(Duration.parse("1 Hour")?.as(TimeUnit.Hours)).toBe(1);
+        expect(Duration.parse("2 DAYS")?.as(TimeUnit.Days)).toBe(2);
+        expect(Duration.parse("1 Minute")?.as(TimeUnit.Minutes)).toBe(1);
+      });
+    });
+
+    describe('Enhanced Fractional Unit Support', () => {
+      test('should parse fractional values with abbreviated units', () => {
+        expect(Duration.parse("1.5h")?.as(TimeUnit.Minutes)).toBe(90);
+        expect(Duration.parse("2.25d")?.as(TimeUnit.Hours)).toBe(54);
+        expect(Duration.parse("0.5m")?.as(TimeUnit.Seconds)).toBe(30);
+        expect(Duration.parse("10.5s")?.as(TimeUnit.Milliseconds)).toBe(10500);
+      });
+
+      test('should parse fractional values with full words', () => {
+        expect(Duration.parse("1.5 hours")?.as(TimeUnit.Minutes)).toBe(90);
+        expect(Duration.parse("2.25 days")?.as(TimeUnit.Hours)).toBe(54);
+        expect(Duration.parse("0.5 minutes")?.as(TimeUnit.Seconds)).toBe(30);
+        expect(Duration.parse("10.5 seconds")?.as(TimeUnit.Milliseconds)).toBe(10500);
+      });
+
+      test('should handle complex fractional combinations', () => {
+        expect(Duration.parse("1.5h 30m")?.as(TimeUnit.Minutes)).toBe(120); // 90 + 30
+        expect(Duration.parse("2.5 days 1.5 hours")?.as(TimeUnit.Hours)).toBe(61.5); // 60 + 1.5
+      });
+
+      test('should handle very small fractional values', () => {
+        expect(Duration.parse("0.1s")?.as(TimeUnit.Milliseconds)).toBe(100);
+        expect(Duration.parse("0.001h")?.as(TimeUnit.Seconds)).toBe(3.6);
+        expect(Duration.parse("0.01 minutes")?.as(TimeUnit.Milliseconds)).toBe(600);
+      });
+    });
+
+    describe('Single Leading Sign Support', () => {
+      test('should parse negative durations with single leading sign', () => {
+        expect(Duration.parse("-1h")?.as(TimeUnit.Hours)).toBe(-1);
+        expect(Duration.parse("-30m")?.as(TimeUnit.Minutes)).toBe(-30);
+        expect(Duration.parse("-1d")?.as(TimeUnit.Days)).toBe(-1);
+        expect(Duration.parse("-1 hour")?.as(TimeUnit.Hours)).toBe(-1);
+        expect(Duration.parse("-2 days")?.as(TimeUnit.Days)).toBe(-2);
+      });
+
+      test('should handle negative durations with multiple units', () => {
+        // Single leading negative should apply to entire duration
+        expect(Duration.parse("-1h 30m")?.as(TimeUnit.Minutes)).toBe(-90); // -(60 + 30)
+        expect(Duration.parse("-2d 4h")?.as(TimeUnit.Hours)).toBe(-52); // -(48 + 4)
+        expect(Duration.parse("-1 day 3 hours")?.as(TimeUnit.Hours)).toBe(-27); // -(24 + 3)
+      });
+
+      test('should handle positive durations with explicit plus sign', () => {
+        expect(Duration.parse("+1h")?.as(TimeUnit.Hours)).toBe(1);
+        expect(Duration.parse("+30m")?.as(TimeUnit.Minutes)).toBe(30);
+        expect(Duration.parse("+1h 30m")?.as(TimeUnit.Minutes)).toBe(90);
+        expect(Duration.parse("+2 days")?.as(TimeUnit.Days)).toBe(2);
+      });
+
+      test('should handle negative fractional durations', () => {
+        expect(Duration.parse("-1.5h")?.as(TimeUnit.Minutes)).toBe(-90);
+        expect(Duration.parse("-2.25 days")?.as(TimeUnit.Hours)).toBe(-54);
+        expect(Duration.parse("-0.5 minutes")?.as(TimeUnit.Seconds)).toBe(-30);
+      });
+
+      test('should handle negative ISO 8601 durations', () => {
+        expect(Duration.parse("-P1D")?.as(TimeUnit.Days)).toBe(-1);
+        expect(Duration.parse("-PT1H")?.as(TimeUnit.Hours)).toBe(-1);
+        expect(Duration.parse("-P1DT3H")?.as(TimeUnit.Hours)).toBe(-27);
+      });
+
+      test('should reject mixed signs within duration', () => {
+        // These should be rejected as invalid
+        expect(() => Duration.parse("1h -30m")).toThrow();
+        expect(() => Duration.parse("-1h +30m")).toThrow();
+        expect(() => Duration.parse("1 day -2 hours")).toThrow();
+        expect(() => Duration.parse("2h -1h")).toThrow();
+      });
+    });
+
+    describe('Duplicate and Accumulated Units', () => {
+      test('should handle duplicate units by accumulation', () => {
+        expect(Duration.parse("1h 1h")?.as(TimeUnit.Hours)).toBe(2);
+        expect(Duration.parse("30m 30m")?.as(TimeUnit.Minutes)).toBe(60);
+        expect(Duration.parse("1d 1d 1d")?.as(TimeUnit.Days)).toBe(3);
+        expect(Duration.parse("1 hour 2 hours")?.as(TimeUnit.Hours)).toBe(3);
+      });
+
+      test('should handle mixed unit formats with accumulation', () => {
+        expect(Duration.parse("1h 60min")?.as(TimeUnit.Hours)).toBe(2);
+        expect(Duration.parse("1 hour 1h")?.as(TimeUnit.Hours)).toBe(2);
+        expect(Duration.parse("1d 24h")?.as(TimeUnit.Hours)).toBe(48);
+        expect(Duration.parse("1 day 1440 minutes")?.as(TimeUnit.Days)).toBe(2);
+      });
+    });
+
+    describe('Overflow and Large Values', () => {
+      test('should handle large duration values', () => {
+        expect(Duration.parse("1000000m")?.as(TimeUnit.Days)).toBeGreaterThan(690); // ~694 days
+        expect(Duration.parse("100000h")?.as(TimeUnit.Days)).toBeGreaterThan(4000); // ~4166 days
+        expect(Duration.parse("365d")?.as(TimeUnit.Years)).toBeCloseTo(1, 1);
+      });
+
+      test('should handle very large values without overflow', () => {
+        const largeDuration = Duration.parse("999999999d");
+        expect(largeDuration).toBeDefined();
+        expect(largeDuration!.as(TimeUnit.Days)).toBe(999999999);
+      });
+    });
+
+    describe('Error Handling Consistency', () => {
+      test('should throw for completely invalid inputs', () => {
+        expect(() => Duration.parse("completely invalid")).toThrow();
+        expect(() => Duration.parse("no numbers here")).toThrow();
+        expect(() => Duration.parse("123 invalidunit")).toThrow();
+      });
+
+      test('should throw for empty or whitespace-only inputs', () => {
+        expect(() => Duration.parse("")).toThrow();
+        expect(() => Duration.parse("   ")).toThrow();
+        expect(() => Duration.parse("\t\n")).toThrow();
+      });
+
+      test('should throw for malformed number formats', () => {
+        expect(() => Duration.parse("1..5h")).toThrow(); // Double decimal
+        expect(() => Duration.parse("1.2.3m")).toThrow(); // Multiple decimals
+        expect(() => Duration.parse("1h2.3.4s")).toThrow(); // Multiple decimals in second unit
+      });
+
+      test('should throw for numbers without units', () => {
+        expect(() => Duration.parse("123")).toThrow();
+        expect(() => Duration.parse("1.5")).toThrow();
+        expect(() => Duration.parse("1 2 3")).toThrow();
+      });
+    });
+  });
 }); 
