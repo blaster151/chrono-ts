@@ -17,6 +17,9 @@ A TypeScript library for date and time manipulation, inspired by Moment.js but w
 - ✅ Internationalization support
 - ✅ Timezone handling
 - ✅ Recurrence patterns
+- ✅ CRON expression support (parse, create, humanize)
+- ✅ Multi-dialect CRON (5, 6, 7-field formats)
+- ✅ Bidirectional CRON conversion
 
 ## Installation
 
@@ -51,6 +54,12 @@ console.log(future.calendar({ locale: 'es' })); // "hoy a las 16:30"
 // Recurrence patterns
 const daily = now.recur(1, TimeUnit.Days);
 const weekly = now.recur(1, TimeUnit.Weeks);
+
+// CRON expressions
+const dailyAt9AM = now.fromCron("0 9 * * *");
+const weekdayMorning = now.fromCron("0 9 * * 1-5");
+console.log(dailyAt9AM.humanize()); // "Every day at 9:00 AM"
+console.log(weekdayMorning.toCron()); // "0 9 * * 1-5"
 
 // Natural Language Parsing
 console.log(DateTime.parse("yesterday")); // Yesterday
@@ -359,6 +368,13 @@ DateTime.recur({
 - **`get()`**: Get all matching dates as an array
 - **`get(maxOccurrences: number)`**: Get a limited number of matching dates (equivalent to `times(n).get()`)
 - **`asAsyncIterable(delayMs?: number, maxOccurrences?: number)`**: Stream dates asynchronously
+- **`humanize()`**: Convert the recurrence pattern to a human-readable description
+- **`toCron()`**: Convert the recurrence pattern to a CRON expression
+
+#### CRON-Related Methods
+
+- **`DateTime.fromCron(cronExpression: string)`**: Create a recurrence from a CRON expression
+- **`CronParser.parse(cronExpression: string, dialect?: CronDialect)`**: Parse a CRON expression into fields
 
 #### TimeUnit Values
 
@@ -1033,6 +1049,232 @@ calendar2024.forEach(holiday => {
 7. **Document custom patterns**: Explain any company-specific or regional holiday rules
 8. **Consider timezones**: Ensure holiday calculations work correctly across timezones
 
+## CRON Expression Support
+
+chrono-ts provides comprehensive CRON expression support for creating and working with recurrence patterns. You can parse CRON expressions, convert them to human-readable descriptions, and convert recurrence patterns back to CRON expressions.
+
+### CRON Dialect Support
+
+The library supports multiple CRON dialects to accommodate different systems:
+
+- **5-field standard**: `"0 9 * * *"` (minute, hour, day, month, weekday)
+- **6-field with seconds**: `"0 0 9 * * *"` (second, minute, hour, day, month, weekday)
+- **7-field Quartz**: `"0 0 9 * * * 2024"` (second, minute, hour, day, month, weekday, year)
+
+```typescript
+import { CronParser, DateTime } from 'chrono-ts';
+
+// Parse different CRON formats
+const standard = CronParser.parse("0 9 * * *");        // 9:00 AM daily
+const withSeconds = CronParser.parse("30 0 9 * * *");   // 9:00:30 AM daily
+const quartz = CronParser.parse("0 0 9 * * 1-5 2024"); // 9:00 AM weekdays in 2024
+
+// All formats are automatically detected
+console.log(standard.minute.values); // [0]
+console.log(standard.hour.values);   // [9]
+```
+
+### Creating Recurrence from CRON
+
+```typescript
+// Parse CRON expression and create recurrence
+const dailyAt9AM = DateTime.from("2024-03-19")
+  .fromCron("0 9 * * *");
+
+// Get next 7 occurrences
+const nextWeek = dailyAt9AM.get(7);
+console.log(nextWeek.map(date => date.format('YYYY-MM-DD HH:mm')));
+// ["2024-03-19 09:00", "2024-03-20 09:00", "2024-03-21 09:00", ...]
+
+// Complex CRON patterns
+const businessHours = DateTime.from("2024-03-19")
+  .fromCron("0 9-17 * * 1-5"); // Every hour from 9-17 on weekdays
+
+const quarterlyReports = DateTime.from("2024-03-19")
+  .fromCron("0 9 1 1,4,7,10 *"); // 9 AM on Jan 1, Apr 1, Jul 1, Oct 1
+```
+
+### Humanizing CRON Expressions
+
+Convert CRON expressions to human-readable descriptions:
+
+```typescript
+// Basic humanization
+const recurrence = DateTime.from("2024-03-19").fromCron("0 9 * * *");
+console.log(recurrence.humanize()); // "Every day at 9:00 AM"
+
+// More complex examples
+const weekdayMorning = DateTime.from("2024-03-19").fromCron("0 9 * * 1-5");
+console.log(weekdayMorning.humanize()); // "Every day at 9:00 AM"
+
+const biweekly = DateTime.from("2024-03-19").recur(2, TimeUnit.Weeks);
+console.log(biweekly.humanize()); // "Every 2 weeks at 12:00 PM"
+
+// With time formatting
+const hourly = DateTime.from("2024-03-19 14:30").recur(1, TimeUnit.Hours);
+console.log(hourly.humanize()); // "Every hour at 2:30 PM"
+```
+
+### Converting Recurrence to CRON
+
+Convert recurrence patterns back to CRON expressions:
+
+```typescript
+// Daily recurrence
+const daily = DateTime.from("2024-03-19 09:30").recur(1, TimeUnit.Days);
+console.log(daily.toCron()); // "30 9 * * *"
+
+// Weekly recurrence
+const weekly = DateTime.from("2024-03-19 10:00").recur(1, TimeUnit.Weeks);
+console.log(weekly.toCron()); // "0 10 * * 2" (Tuesday)
+
+// Every 15 minutes
+const every15Min = DateTime.from("2024-03-19").recur(15, TimeUnit.Minutes);
+console.log(every15Min.toCron()); // "*/15 * * * *"
+
+// With seconds (6-field format)
+const every30Sec = DateTime.from("2024-03-19").recur(30, TimeUnit.Seconds);
+console.log(every30Sec.toCron()); // "*/30 * * * * *"
+```
+
+### Advanced CRON Patterns
+
+#### Range Patterns
+```typescript
+// Business hours (9 AM to 5 PM)
+const businessHours = DateTime.from("2024-03-19")
+  .fromCron("0 9-17 * * 1-5");
+
+// Weekend mornings (8-10 AM on Saturday and Sunday)
+const weekendMornings = DateTime.from("2024-03-19")
+  .fromCron("0 8-10 * * 0,6");
+```
+
+#### Step Patterns
+```typescript
+// Every 15 minutes during business hours
+const quarterHourly = DateTime.from("2024-03-19")
+  .fromCron("*/15 9-17 * * 1-5");
+
+// Every 2 hours from 9 AM to 5 PM
+const everyTwoHours = DateTime.from("2024-03-19")
+  .fromCron("0 9-17/2 * * *");
+```
+
+#### List Patterns
+```typescript
+// Specific times: 9:00, 12:00, 15:00, 18:00
+const specificTimes = DateTime.from("2024-03-19")
+  .fromCron("0 9,12,15,18 * * *");
+
+// First and 15th of each month
+const bimonthly = DateTime.from("2024-03-19")
+  .fromCron("0 9 1,15 * *");
+```
+
+### Common CRON Use Cases
+
+#### 1. Backup Schedules
+```typescript
+// Daily backup at 2 AM
+const dailyBackup = DateTime.from("2024-03-19")
+  .fromCron("0 2 * * *");
+
+// Weekly backup on Sunday at 1 AM
+const weeklyBackup = DateTime.from("2024-03-19")
+  .fromCron("0 1 * * 0");
+
+console.log(dailyBackup.humanize()); // "Every day at 2:00 AM"
+console.log(weeklyBackup.humanize()); // "Every week at 1:00 AM"
+```
+
+#### 2. Business Reports
+```typescript
+// Monthly reports on the 1st at 9 AM
+const monthlyReports = DateTime.from("2024-03-19")
+  .fromCron("0 9 1 * *");
+
+// Quarterly reports at 9 AM on the 1st of Q1,Q2,Q3,Q4
+const quarterlyReports = DateTime.from("2024-03-19")
+  .fromCron("0 9 1 1,4,7,10 *");
+
+console.log(monthlyReports.humanize()); // "Every month at 9:00 AM"
+console.log(quarterlyReports.humanize()); // "Every day at 9:00 AM"
+```
+
+#### 3. Monitoring and Health Checks
+```typescript
+// Every 5 minutes during business hours
+const healthChecks = DateTime.from("2024-03-19")
+  .fromCron("*/5 9-17 * * 1-5");
+
+// Every 30 seconds (using 6-field format)
+const realTimeMonitoring = DateTime.from("2024-03-19")
+  .fromCron("*/30 * * * * *");
+```
+
+### Bidirectional Conversion
+
+Convert between CRON expressions and recurrence patterns seamlessly:
+
+```typescript
+// CRON → Recurrence → Human → CRON
+const originalCron = "0 9-17 * * 1-5";
+const recurrence = DateTime.from("2024-03-19").fromCron(originalCron);
+const humanized = recurrence.humanize();
+const backToCron = recurrence.toCron();
+
+console.log(`Original: ${originalCron}`);
+console.log(`Human: ${humanized}`);
+console.log(`Back to CRON: ${backToCron}`);
+```
+
+### Error Handling
+
+```typescript
+// Invalid CRON expressions throw descriptive errors
+try {
+  CronParser.parse("invalid cron");
+} catch (error) {
+  console.error(error.message); // "Invalid duration format: invalid cron"
+}
+
+// Validation for field counts
+try {
+  CronParser.parse("0 9 * *"); // Too few fields
+} catch (error) {
+  console.error(error.message); // "Invalid CRON format: expected 5, 6, or 7 fields"
+}
+
+// Validation for field values
+try {
+  CronParser.parse("0 25 * * *"); // Invalid hour
+} catch (error) {
+  console.error(error.message); // "Invalid hour value: 25"
+}
+```
+
+### CRON Expression Reference
+
+#### Field Order and Values
+
+| Field | 5-field | 6-field | 7-field | Values | Special Characters |
+|-------|---------|---------|---------|--------|--------------------|
+| Second | - | 0 | 0 | 0-59 | *, /, -, , |
+| Minute | 0 | 1 | 1 | 0-59 | *, /, -, , |
+| Hour | 1 | 2 | 2 | 0-23 | *, /, -, , |
+| Day | 2 | 3 | 3 | 1-31 | *, /, -, , |
+| Month | 3 | 4 | 4 | 1-12 | *, /, -, , |
+| Weekday | 4 | 5 | 5 | 0-7 (0,7=Sun) | *, /, -, , |
+| Year | - | - | 6 | 1970-3000 | *, /, -, , |
+
+#### Special Characters
+
+- `*` (asterisk): Matches all values
+- `/` (slash): Step values (e.g., `*/15` = every 15 units)
+- `-` (dash): Ranges (e.g., `9-17` = 9 through 17)
+- `,` (comma): Lists (e.g., `1,3,5` = 1st, 3rd, and 5th)
+
 ## Duration Management
 
 The Duration class provides first-class duration objects that can be used for time calculations, similar to Moment.js. You can create durations, perform arithmetic with them, and use them directly with DateTime objects.
@@ -1052,9 +1294,20 @@ const date = DateTime.from("2024-03-19T12:00:00");
 const newDate = date.add(twoHours); // Adds 2 hours
 const earlierDate = date.subtract(threeDays); // Subtracts 3 days
 
-// Parse Duration from string
+// Parse Duration from string - multiple formats supported
 const parsedDuration = Duration.parse("2h 30m"); // 2 hours 30 minutes
 const complexDuration = Duration.parse("1d 3h 15m"); // 1 day 3 hours 15 minutes
+
+// ISO 8601 format support
+const iso8601 = Duration.parse("P1DT3H30M"); // 1 day 3 hours 30 minutes
+const isoWithSeconds = Duration.parse("PT1H30M45S"); // 1 hour 30 minutes 45 seconds
+
+// Full word units
+const fullWords = Duration.parse("2 hours 30 minutes");
+const mixedFormats = Duration.parse("1 day 3h 30 minutes");
+
+// Negative durations
+const negative = Duration.parse("-2h 30m"); // Negative 2 hours 30 minutes
 ```
 
 ### Duration Arithmetic
