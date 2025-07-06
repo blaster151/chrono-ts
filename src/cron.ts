@@ -3,11 +3,13 @@ import { TimeUnit } from './types';
 import { RecurrenceFilter } from './recurrence';
 
 export interface CronFields {
+  second?: CronField;  // Optional seconds field for 6-field format
   minute: CronField;
   hour: CronField;
   dayOfMonth: CronField;
   month: CronField;
   dayOfWeek: CronField;
+  year?: CronField;    // Optional year field for 7-field Quartz format
 }
 
 export interface CronField {
@@ -16,31 +18,84 @@ export interface CronField {
   step?: number;
 }
 
+export interface CronDialect {
+  /** Whether to include seconds field (6-field format) */
+  includeSeconds?: boolean;
+  /** Whether to include year field (7-field Quartz format) */
+  includeYear?: boolean;
+  /** Whether Sunday is 0 or 7 (or both) */
+  sundayAs?: 0 | 7 | 'both';
+}
+
 export class CronParser {
   /**
-   * Parse a standard CRON expression (5 fields: minute hour day month weekday)
+   * Parse a CRON expression with dialect support
+   * Standard formats:
+   * - 5 fields: "minute hour day month weekday" (traditional)
+   * - 6 fields: "second minute hour day month weekday" (with seconds)
+   * - 7 fields: "second minute hour day month weekday year" (Quartz format)
+   * 
    * Examples:
-   * - "0 9 * * 1-5" = 9 AM on weekdays
-   * - "0 0 1 * *" = Midnight on the 1st of every month
-   * - "0,15,30,45 * * * *" = Every 15 minutes
+   * - "0 9 * * 1-5" = 9 AM on weekdays (5-field)
+   * - "0 0 9 * * 1-5" = 9 AM on weekdays (6-field with seconds)
+   * - "0 0 9 * * 1-5 *" = 9 AM on weekdays any year (7-field Quartz)
+   * - "0 9-17 * * *" = At minute 0 past every hour from 9 through 17
    */
-  static parse(cronExpression: string): CronFields {
+  static parse(cronExpression: string, dialect: CronDialect = {}): CronFields {
     const fields = cronExpression.trim().split(/\s+/);
     
-    if (fields.length !== 5) {
-      throw new Error(`Invalid CRON expression: expected 5 fields, got ${fields.length}. Format: "minute hour day month weekday"`);
+    // Determine format based on field count and dialect preferences
+    let format: '5field' | '6field' | '7field';
+    if (fields.length === 5) {
+      format = '5field';
+    } else if (fields.length === 6) {
+      format = '6field';
+    } else if (fields.length === 7) {
+      format = '7field';
+    } else {
+      throw new Error(`Invalid CRON expression: expected 5, 6, or 7 fields, got ${fields.length}. Format: "[second] minute hour day month weekday [year]"`);
     }
 
-    return {
-      minute: this.parseField(fields[0], 0, 59),
-      hour: this.parseField(fields[1], 0, 23),
-      dayOfMonth: this.parseField(fields[2], 1, 31),
-      month: this.parseField(fields[3], 1, 12),
-      dayOfWeek: this.parseField(fields[4], 0, 6) // 0 = Sunday, 6 = Saturday
-    };
+    let fieldIndex = 0;
+    let result: CronFields;
+
+    switch (format) {
+      case '5field':
+        result = {
+          minute: this.parseField(fields[fieldIndex++], 0, 59),
+          hour: this.parseField(fields[fieldIndex++], 0, 23),
+          dayOfMonth: this.parseField(fields[fieldIndex++], 1, 31),
+          month: this.parseField(fields[fieldIndex++], 1, 12),
+          dayOfWeek: this.parseField(fields[fieldIndex++], 0, 6, dialect.sundayAs)
+        };
+        break;
+      case '6field':
+        result = {
+          second: this.parseField(fields[fieldIndex++], 0, 59),
+          minute: this.parseField(fields[fieldIndex++], 0, 59),
+          hour: this.parseField(fields[fieldIndex++], 0, 23),
+          dayOfMonth: this.parseField(fields[fieldIndex++], 1, 31),
+          month: this.parseField(fields[fieldIndex++], 1, 12),
+          dayOfWeek: this.parseField(fields[fieldIndex++], 0, 6, dialect.sundayAs)
+        };
+        break;
+      case '7field':
+        result = {
+          second: this.parseField(fields[fieldIndex++], 0, 59),
+          minute: this.parseField(fields[fieldIndex++], 0, 59),
+          hour: this.parseField(fields[fieldIndex++], 0, 23),
+          dayOfMonth: this.parseField(fields[fieldIndex++], 1, 31),
+          month: this.parseField(fields[fieldIndex++], 1, 12),
+          dayOfWeek: this.parseField(fields[fieldIndex++], 0, 6, dialect.sundayAs),
+          year: this.parseField(fields[fieldIndex++], 1970, 3000)
+        };
+        break;
+    }
+
+    return result;
   }
 
-  private static parseField(field: string, min: number, max: number): CronField {
+  private static parseField(field: string, min: number, max: number, sundayAs?: 0 | 7 | 'both'): CronField {
     // Handle wildcard
     if (field === '*') {
       return {
@@ -61,15 +116,15 @@ export class CronParser {
       let baseValues: number[];
       if (base === '*') {
         baseValues = this.range(min, max);
-      } else if (base.includes('-')) {
+      } else if (base.includes('-') && !base.startsWith('-')) {
         const [rangeStart, rangeEnd] = base.split('-').map(Number);
-        if (isNaN(rangeStart) || isNaN(rangeEnd)) {
+        if (isNaN(rangeStart) || isNaN(rangeEnd) || rangeStart < 0 || rangeEnd < 0) {
           throw new Error(`Invalid range in step: ${base}`);
         }
         baseValues = this.range(rangeStart, rangeEnd);
       } else {
         const value = parseInt(base);
-        if (isNaN(value)) {
+        if (isNaN(value) || value < 0) {
           throw new Error(`Invalid base value in step: ${base}`);
         }
         baseValues = [value];
@@ -83,9 +138,10 @@ export class CronParser {
     }
 
     // Handle ranges (1-5, 10-15, etc.)
-    if (field.includes('-')) {
+    // But not negative numbers like -1
+    if (field.includes('-') && !field.startsWith('-')) {
       const [start, end] = field.split('-').map(Number);
-      if (isNaN(start) || isNaN(end) || start > end) {
+      if (isNaN(start) || isNaN(end) || start < 0 || end < 0 || start > end) {
         throw new Error(`Invalid range: ${field}`);
       }
       return {
@@ -97,9 +153,14 @@ export class CronParser {
     // Handle lists (1,3,5, etc.)
     if (field.includes(',')) {
       const values = field.split(',').map(val => {
-        const num = parseInt(val.trim());
-        if (isNaN(num)) {
-          throw new Error(`Invalid value in list: ${val}`);
+        const trimmed = val.trim();
+        const num = parseInt(trimmed);
+        if (isNaN(num) || num < 0) {
+          throw new Error(`Invalid value in list: ${trimmed}`);
+        }
+        // Handle Sunday as 7 conversion for day of week
+        if (sundayAs === 'both' && num === 7 && min === 0 && max === 6) {
+          return 0; // Convert Sunday 7 to 0
         }
         return num;
       });
@@ -111,8 +172,16 @@ export class CronParser {
 
     // Handle specific value
     const value = parseInt(field);
-    if (isNaN(value)) {
+    if (isNaN(value) || value < 0) {
       throw new Error(`Invalid field value: ${field}`);
+    }
+    
+    // Handle Sunday as 7 conversion for day of week
+    if (sundayAs === 'both' && value === 7 && min === 0 && max === 6) {
+      return {
+        type: 'specific',
+        values: [0] // Convert Sunday 7 to 0
+      };
     }
     
     return {
@@ -136,6 +205,11 @@ export class CronParser {
     return (date: DateTime) => {
       const nativeDate = date.toDate();
       
+      // Check second (if present)
+      if (cronFields.second && !this.matchesField(nativeDate.getSeconds(), cronFields.second)) {
+        return false;
+      }
+
       // Check minute
       if (!this.matchesField(nativeDate.getMinutes(), cronFields.minute)) {
         return false;
@@ -161,6 +235,11 @@ export class CronParser {
         return false;
       }
 
+      // Check year (if present)
+      if (cronFields.year && !this.matchesField(date.getYear(), cronFields.year)) {
+        return false;
+      }
+
       return true;
     };
   }
@@ -174,16 +253,32 @@ export class CronParser {
    * This helps optimize the base recurrence pattern before applying CRON filters
    */
   static determineBaseInterval(cronFields: CronFields): { interval: number; unit: TimeUnit } {
-    // If specific minutes/hours are set, use minute-based recurrence
-    if (cronFields.minute.type !== 'wildcard' || cronFields.hour.type !== 'wildcard') {
-      // Find the minimum minute interval
-      if (cronFields.minute.type === 'step' && cronFields.minute.step) {
-        return { interval: cronFields.minute.step, unit: TimeUnit.Minutes };
+    // If seconds are specified, use second-based recurrence
+    if (cronFields.second && cronFields.second.type !== 'wildcard') {
+      if (cronFields.second.type === 'step' && cronFields.second.step) {
+        return { interval: cronFields.second.step, unit: TimeUnit.Seconds };
       }
-      if (cronFields.minute.values.length === 1 && cronFields.hour.type !== 'wildcard') {
-        return { interval: 1, unit: TimeUnit.Days }; // Daily at specific time
-      }
+      return { interval: 1, unit: TimeUnit.Seconds };
+    }
+
+    // Check for minute patterns first
+    if (cronFields.minute.type === 'step' && cronFields.minute.step) {
+      return { interval: cronFields.minute.step, unit: TimeUnit.Minutes };
+    }
+
+    // If specific minutes AND hours are set, use daily recurrence (specific time each day)
+    if (cronFields.minute.type !== 'wildcard' && cronFields.hour.type !== 'wildcard') {
+      return { interval: 1, unit: TimeUnit.Days };
+    }
+
+    // If only specific minutes are set (hours wildcard), use minute-based recurrence
+    if (cronFields.minute.type !== 'wildcard') {
       return { interval: 1, unit: TimeUnit.Minutes };
+    }
+
+    // If specific hours are set but minutes are wildcard, use daily patterns
+    if (cronFields.hour.type !== 'wildcard') {
+      return { interval: 1, unit: TimeUnit.Days };
     }
 
     // If specific days are set, use daily recurrence
@@ -196,8 +291,13 @@ export class CronParser {
       return { interval: 1, unit: TimeUnit.Months };
     }
 
-    // Default to daily
-    return { interval: 1, unit: TimeUnit.Days };
+    // If specific years are set, use yearly recurrence
+    if (cronFields.year && cronFields.year.type !== 'wildcard') {
+      return { interval: 1, unit: TimeUnit.Years };
+    }
+
+    // Default to minute-based for patterns like "* * * * *"
+    return { interval: 1, unit: TimeUnit.Minutes };
   }
 }
 

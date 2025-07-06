@@ -63,8 +63,8 @@ describe('CronParser', () => {
     });
 
     test('should throw error for invalid field count', () => {
-      expect(() => CronParser.parse("0 9 * *")).toThrow('Invalid CRON expression: expected 5 fields, got 4');
-      expect(() => CronParser.parse("0 9 * * * *")).toThrow('Invalid CRON expression: expected 5 fields, got 6');
+      expect(() => CronParser.parse("0 9 * *")).toThrow('Invalid CRON expression: expected 5, 6, or 7 fields, got 4');
+      expect(() => CronParser.parse("0 9 * * * * * *")).toThrow('Invalid CRON expression: expected 5, 6, or 7 fields, got 8');
     });
 
     test('should throw error for invalid values', () => {

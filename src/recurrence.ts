@@ -300,6 +300,182 @@ export class Recurrence {
       }
     }
   }
+
+  /**
+   * Convert the recurrence pattern to a human-readable string
+   * Examples:
+   * - "Every day at 9:00 AM"
+   * - "Every weekday at 2:30 PM"
+   * - "Every 2 weeks on Monday at 10:00 AM"
+   * - "Every month on the 15th at 12:00 PM"
+   */
+  public humanize(): string {
+    const parts: string[] = [];
+    
+    // Start with "Every"
+    parts.push("Every");
+    
+    // Add interval and unit
+    if (this.interval === 1) {
+      parts.push(this.getUnitName(this.unit, false));
+    } else {
+      parts.push(`${this.interval} ${this.getUnitName(this.unit, true)}`);
+    }
+    
+    // Add time information
+    const timeStr = this.getTimeString();
+    if (timeStr) {
+      parts.push(`at ${timeStr}`);
+    }
+    
+    // Add filter information
+    const filterStr = this.getFilterString();
+    if (filterStr) {
+      parts.push(filterStr);
+    }
+    
+    return parts.join(" ");
+  }
+
+  /**
+   * Convert the recurrence pattern to a CRON expression
+   * Note: This is a best-effort conversion. Complex filters may not be fully representable in CRON.
+   */
+  public toCron(): string {
+    const cronFields: string[] = [];
+    
+    // Start with basic pattern based on unit and interval
+    switch (this.unit) {
+      case TimeUnit.Seconds:
+        // 6-field format: second minute hour day month weekday
+        cronFields.push(this.interval === 1 ? "*" : `*/${this.interval}`);
+        cronFields.push("*"); // minute
+        cronFields.push("*"); // hour
+        cronFields.push("*"); // day
+        cronFields.push("*"); // month
+        cronFields.push("*"); // weekday
+        break;
+        
+      case TimeUnit.Minutes:
+        // 5-field format: minute hour day month weekday
+        cronFields.push(this.interval === 1 ? "*" : `*/${this.interval}`);
+        cronFields.push("*"); // hour
+        cronFields.push("*"); // day
+        cronFields.push("*"); // month
+        cronFields.push("*"); // weekday
+        break;
+        
+      case TimeUnit.Hours:
+        const startMinute = this.startDate.toDate().getMinutes();
+        cronFields.push(startMinute.toString());
+        cronFields.push(this.interval === 1 ? "*" : `*/${this.interval}`);
+        cronFields.push("*"); // day
+        cronFields.push("*"); // month
+        cronFields.push("*"); // weekday
+        break;
+        
+      case TimeUnit.Days:
+        const startHour = this.startDate.toDate().getHours();
+        const startMin = this.startDate.toDate().getMinutes();
+        cronFields.push(startMin.toString());
+        cronFields.push(startHour.toString());
+        cronFields.push(this.interval === 1 ? "*" : `*/${this.interval}`);
+        cronFields.push("*"); // month
+        cronFields.push("*"); // weekday
+        break;
+        
+      case TimeUnit.Weeks:
+        const weekStartHour = this.startDate.toDate().getHours();
+        const weekStartMin = this.startDate.toDate().getMinutes();
+        const weekday = this.startDate.getDay();
+        cronFields.push(weekStartMin.toString());
+        cronFields.push(weekStartHour.toString());
+        cronFields.push("*"); // day
+        cronFields.push("*"); // month
+        cronFields.push(weekday.toString());
+        break;
+        
+      case TimeUnit.Months:
+        const monthStartHour = this.startDate.toDate().getHours();
+        const monthStartMin = this.startDate.toDate().getMinutes();
+        const monthDay = this.startDate.getDate();
+        cronFields.push(monthStartMin.toString());
+        cronFields.push(monthStartHour.toString());
+        cronFields.push(monthDay.toString());
+        cronFields.push(this.interval === 1 ? "*" : `*/${this.interval}`);
+        cronFields.push("*"); // weekday
+        break;
+        
+      case TimeUnit.Years:
+        const yearStartHour = this.startDate.toDate().getHours();
+        const yearStartMin = this.startDate.toDate().getMinutes();
+        const yearDay = this.startDate.getDate();
+        const yearMonth = this.startDate.getMonth() + 1; // CRON months are 1-based
+        cronFields.push(yearStartMin.toString());
+        cronFields.push(yearStartHour.toString());
+        cronFields.push(yearDay.toString());
+        cronFields.push(yearMonth.toString());
+        cronFields.push("*"); // weekday
+        break;
+        
+      default:
+        // Default to daily
+        cronFields.push(this.startDate.toDate().getMinutes().toString());
+        cronFields.push(this.startDate.toDate().getHours().toString());
+        cronFields.push("*");
+        cronFields.push("*");
+        cronFields.push("*");
+        break;
+    }
+    
+    return cronFields.join(" ");
+  }
+
+  private getUnitName(unit: TimeUnit, plural: boolean): string {
+    const names: Record<TimeUnit, { singular: string; plural: string }> = {
+      [TimeUnit.Milliseconds]: { singular: "millisecond", plural: "milliseconds" },
+      [TimeUnit.Seconds]: { singular: "second", plural: "seconds" },
+      [TimeUnit.Minutes]: { singular: "minute", plural: "minutes" },
+      [TimeUnit.Hours]: { singular: "hour", plural: "hours" },
+      [TimeUnit.Days]: { singular: "day", plural: "days" },
+      [TimeUnit.Weeks]: { singular: "week", plural: "weeks" },
+      [TimeUnit.Months]: { singular: "month", plural: "months" },
+      [TimeUnit.Years]: { singular: "year", plural: "years" }
+    };
+    const unitName = names[unit];
+    return unitName ? (plural ? unitName.plural : unitName.singular) : "day";
+  }
+
+  private getTimeString(): string | null {
+    // Only include time if we have a specific time component
+    if (this.unit === TimeUnit.Days || this.unit === TimeUnit.Weeks || 
+        this.unit === TimeUnit.Months || this.unit === TimeUnit.Years) {
+      const nativeDate = this.startDate.toDate();
+      const hours = nativeDate.getHours();
+      const minutes = nativeDate.getMinutes();
+      
+      // Convert to 12-hour format with AM/PM
+      const hour12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+      const period = hours < 12 ? 'AM' : 'PM';
+      const minuteStr = minutes.toString().padStart(2, '0');
+      
+      return `${hour12}:${minuteStr} ${period}`;
+    }
+    return null;
+  }
+
+  private getFilterString(): string | null {
+    // This is a simplified approach - in practice, you'd need to analyze the filters
+    // to determine what they represent (weekdays, business days, etc.)
+    if (this.filters.length === 0) {
+      return null;
+    }
+    
+    // Try to detect common filter patterns
+    // For now, return a generic description
+    // In a full implementation, you'd analyze the filter functions
+    return "with filters applied";
+  }
 }
 
 export function getOccurrences(
