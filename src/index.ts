@@ -64,12 +64,15 @@ export {
 export { isHoliday, getHolidayName } from './holidays';
 
 // Utility functions
-export { 
-  isValidDate, 
-  parseDate, 
-  cloneDate, 
-  getDaysInQuarter, 
-  daysToWeeks, 
-  getWeeksInMonth, 
-  isWithinInterval 
-} from './utils'; 
+export {
+  isValidDate,
+  parseDate,
+  cloneDate,
+  getDaysInQuarter,
+  daysToWeeks,
+  getWeeksInMonth,
+  isWithinInterval
+} from './utils';
+
+// Error classes
+export { ParseError, MixedUnitComparisonError } from './types'; 

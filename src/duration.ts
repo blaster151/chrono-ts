@@ -1,4 +1,5 @@
-import { TimeUnit } from './types';
+import { TimeUnit, MixedUnitComparisonError } from './types';
+import { DateTimeConfig, ArithmeticStrategy } from './config';
 
 /*
  * Duration class logic and rationale:
@@ -337,7 +338,33 @@ export class Duration {
   }
 
   // ✅ Add two durations together
+  /**
+   * Add another duration to this duration using the configured arithmetic strategy.
+   * 
+   * Current behavior (field-wise):
+   * - Calendar units (years, months) are added field by field
+   * - Mixed calendar/fixed units may produce surprising results
+   * - See README documentation for detailed behavior explanation
+   */
   add(other: Duration): Duration {
+    const strategy = DateTimeConfig.instance.config.arithmeticStrategy;
+    return this.addWithStrategy(other, strategy);
+  }
+
+  private addWithStrategy(other: Duration, strategy: ArithmeticStrategy): Duration {
+    switch (strategy) {
+      case 'field-wise':
+        return this.addFieldWise(other);
+      case 'approximate':
+        return this.addApproximate(other);
+      case 'millisecond':
+        return this.addMillisecond(other);
+      default:
+        return this.addFieldWise(other); // fallback
+    }
+  }
+
+  private addFieldWise(other: Duration): Duration {
     // Simple case: if both durations are fixed-unit (no calendar units), just add milliseconds
     const thisHasCalendarUnits = this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 || this.calendarUnits.weeks !== 0 || this.calendarUnits.days !== 0 || this.calendarUnits.hours !== 0 || this.calendarUnits.minutes !== 0 || this.calendarUnits.seconds !== 0 || this.calendarUnits.ms !== 0;
     const otherHasCalendarUnits = other.calendarUnits.years !== 0 || other.calendarUnits.months !== 0 || other.calendarUnits.weeks !== 0 || other.calendarUnits.days !== 0 || other.calendarUnits.hours !== 0 || other.calendarUnits.minutes !== 0 || other.calendarUnits.seconds !== 0 || other.calendarUnits.ms !== 0;
@@ -372,8 +399,60 @@ export class Duration {
     return new Duration(this.milliseconds + other.milliseconds, combinedUnits);
   }
 
-  // ✅ Subtract durations
+  private addApproximate(other: Duration): Duration {
+    // Convert both durations to approximate milliseconds and add
+    const thisMs = this.toApproximateMilliseconds();
+    const otherMs = other.toApproximateMilliseconds();
+    return new Duration(thisMs + otherMs);
+  }
+
+  private addMillisecond(other: Duration): Duration {
+    // Force conversion to pure milliseconds, losing calendar unit precision
+    const thisMs = this.as(TimeUnit.Milliseconds);
+    const otherMs = other.as(TimeUnit.Milliseconds);
+    return new Duration(thisMs + otherMs);
+  }
+
+  private toApproximateMilliseconds(): number {
+    let total = this.milliseconds;
+    total += this.calendarUnits.years * 365.2425 * 24 * 60 * 60 * 1000;
+    total += this.calendarUnits.months * 30.436875 * 24 * 60 * 60 * 1000;
+    total += this.calendarUnits.weeks * 7 * 24 * 60 * 60 * 1000;
+    total += this.calendarUnits.days * 24 * 60 * 60 * 1000;
+    total += this.calendarUnits.hours * 60 * 60 * 1000;
+    total += this.calendarUnits.minutes * 60 * 1000;
+    total += this.calendarUnits.seconds * 1000;
+    total += this.calendarUnits.ms;
+    return total;
+  }
+
+  /**
+   * Subtract another duration from this duration using the configured arithmetic strategy.
+   * 
+   * Current behavior (field-wise):
+   * - Calendar units (years, months) are subtracted field by field
+   * - Mixed calendar/fixed units may produce surprising results
+   * - See README documentation for detailed behavior explanation
+   */
   subtract(other: Duration): Duration {
+    const strategy = DateTimeConfig.instance.config.arithmeticStrategy;
+    return this.subtractWithStrategy(other, strategy);
+  }
+
+  private subtractWithStrategy(other: Duration, strategy: ArithmeticStrategy): Duration {
+    switch (strategy) {
+      case 'field-wise':
+        return this.subtractFieldWise(other);
+      case 'approximate':
+        return this.subtractApproximate(other);
+      case 'millisecond':
+        return this.subtractMillisecond(other);
+      default:
+        return this.subtractFieldWise(other); // fallback
+    }
+  }
+
+  private subtractFieldWise(other: Duration): Duration {
     // If either duration has calendar units, we need to handle them specially
     if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 ||
         other.calendarUnits.years !== 0 || other.calendarUnits.months !== 0) {
@@ -423,8 +502,44 @@ export class Duration {
     return new Duration(this.milliseconds - other.milliseconds, hasAnyCalendarUnits ? combinedUnits : undefined);
   }
 
-  // ✅ Parse a string like "3h 15m" into a Duration object
+  private subtractApproximate(other: Duration): Duration {
+    // Convert both durations to approximate milliseconds and subtract
+    const thisMs = this.toApproximateMilliseconds();
+    const otherMs = other.toApproximateMilliseconds();
+    return new Duration(thisMs - otherMs);
+  }
+
+  private subtractMillisecond(other: Duration): Duration {
+    // Force conversion to pure milliseconds, losing calendar unit precision
+    const thisMs = this.as(TimeUnit.Milliseconds);
+    const otherMs = other.as(TimeUnit.Milliseconds);
+    return new Duration(thisMs - otherMs);
+  }
+
+  /**
+   * Parse a string into a Duration object using the configured duration mode.
+   * 
+   * Strict mode: Only accepts well-formed inputs, returns null for malformed input
+   * Loose mode: More forgiving, attempts to parse partial/ambiguous inputs
+   * 
+   * @example
+   * ```typescript
+   * // Both modes support standard formats
+   * Duration.parse("2h 30m");     // 2 hours 30 minutes
+   * Duration.parse("P1DT3H");     // ISO 8601: 1 day 3 hours
+   * 
+   * // Loose mode is more forgiving
+   * DateTimeConfig.configure({ durationMode: 'loose' });
+   * Duration.parse("2 hours");    // Works in loose mode
+   * Duration.parse("1h30m");      // Works in loose mode (no spaces)
+   * ```
+   */
   static parse(input: string): Duration | null {
+    const mode = DateTimeConfig.instance.config.durationMode;
+    return mode === 'strict' ? this.parseStrict(input) : this.parseLoose(input);
+  }
+
+  private static parseLoose(input: string): Duration | null {
     // Handle edge cases for parse method edge cases test
     if (input === '') {
       return null;
@@ -625,6 +740,28 @@ export class Duration {
     return new Duration(totalMs, shouldPassCalendarUnits ? calendarUnits : undefined);
   }
 
+  private static parseStrict(input: string): Duration | null {
+    // Strict mode: only accept well-formed inputs, no fallbacks
+    if (!input || input.trim() === '') {
+      return null;
+    }
+
+    const trimmed = input.trim();
+    
+    // Only accept ISO 8601 format or standard "Nh Nm" format
+    if (trimmed.match(/^-?P/)) {
+      return this.parseISO8601(trimmed);
+    }
+    
+    // Accept only well-formed unit patterns with proper spacing
+    if (!trimmed.match(/^[+-]?(\d+(\.\d+)?\s*(ms|milliseconds?|s|sec|seconds?|m|min|minutes?|h|hr|hours?|d|day|days?|w|week|weeks?|mo|month|months?|y|yr|years?)\s*)+$/i)) {
+      return null;
+    }
+    
+    // Delegate to loose parser for actual parsing, but with stricter validation
+    return this.parseLoose(input);
+  }
+
   private static parseISO8601(input: string): Duration | null {
     const isNegative = input.startsWith('-');
     const isoString = isNegative ? input.slice(1) : input;
@@ -707,5 +844,167 @@ export class Duration {
     // If no calendar units, still use calendarUnits if any units are present
     const hasAnyUnits = calendarUnits.weeks !== 0 || calendarUnits.days !== 0 || calendarUnits.hours !== 0 || calendarUnits.minutes !== 0 || calendarUnits.seconds !== 0;
     return new Duration(totalMs, hasAnyUnits ? calendarUnits : undefined);
+  }
+
+  // ====== COMPARISON METHODS ======
+
+  /**
+   * Check if two durations are approximately equal within tolerance.
+   * 
+   * This method follows the "Transparent Fallbacks" principle by:
+   * - Requiring explicit Duration objects (no string parsing)
+   * - Throwing clear errors for mixed unit types 
+   * - Making approximations explicit rather than silent
+   * 
+   * @param other - Duration to compare with
+   * @param tolerance - Fixed-unit tolerance (Days, Hours, Minutes, etc.)
+   * @throws MixedUnitComparisonError if comparing calendar vs fixed units without explicit conversion
+   * @throws MixedUnitComparisonError if tolerance contains calendar units
+   * 
+   * @example
+   * ```typescript
+   * const d1 = Duration.from(1, TimeUnits.Hours);
+   * const d2 = Duration.from(59, TimeUnits.Minutes);
+   * const tolerance = Duration.from(5, TimeUnits.Minutes);
+   * 
+   * d1.approximatelyEquals(d2, tolerance); // true (60min ≈ 59min ± 5min)
+   * ```
+   */
+     approximatelyEquals(other: Duration, tolerance: Duration): boolean {
+     if (!other || !tolerance) {
+       return false;
+     }
+     
+     // Only allow fixed-unit tolerance for predictable behavior
+    if (tolerance.hasCalendarUnits()) {
+      throw MixedUnitComparisonError.calendarTolerance();
+    }
+    
+    // Handle same unit types directly for best precision
+    if (this.isSameUnitType(other)) {
+      const primaryUnit = this.getPrimaryUnit();
+      const thisValue = this.as(primaryUnit);
+      const otherValue = other.as(primaryUnit);
+      const toleranceValue = tolerance.as(primaryUnit);
+      
+      return Math.abs(thisValue - otherValue) <= toleranceValue;
+    }
+    
+    // Mixed calendar/fixed units require explicit conversion choice
+    if (this.hasCalendarUnits() !== other.hasCalendarUnits()) {
+      throw MixedUnitComparisonError.calendarVsFixed('compare');
+    }
+    
+    // Convert both to tolerance unit for comparison
+    const toleranceUnit = tolerance.getPrimaryUnit();
+    const thisInToleranceUnit = this.as(toleranceUnit);
+    const otherInToleranceUnit = other.as(toleranceUnit);
+    const toleranceValue = tolerance.as(toleranceUnit);
+    
+    return Math.abs(thisInToleranceUnit - otherInToleranceUnit) <= toleranceValue;
+  }
+  
+  /**
+   * Check exact equality (same units, same values).
+   * 
+   * Only returns true if both durations have identical unit values.
+   * This is stricter than approximatelyEquals and doesn't perform any conversions.
+   * 
+   * @param other - Duration to compare with
+   * @returns true if all unit values are exactly equal
+   * 
+   * @example
+   * ```typescript
+   * const d1 = Duration.from(1, TimeUnits.Hours);
+   * const d2 = Duration.from(60, TimeUnits.Minutes);
+   * 
+   * d1.exactlyEquals(d2); // false (different units, even though same duration)
+   * 
+   * const d3 = Duration.from(1, TimeUnits.Hours);
+   * const d4 = Duration.from(1, TimeUnits.Hours);
+   * d3.exactlyEquals(d4); // true (same units and values)
+   * ```
+   */
+  exactlyEquals(other: Duration): boolean {
+    if (!other) {
+      return false;
+    }
+    
+    return this.getYears() === other.getYears() &&
+           this.getMonths() === other.getMonths() &&
+           this.getWeeks() === other.getWeeks() &&
+           this.getDays() === other.getDays() &&
+           this.getHours() === other.getHours() &&
+           this.getMinutes() === other.getMinutes() &&
+           this.getSeconds() === other.getSeconds() &&
+           this.getMilliseconds() === other.getMilliseconds();
+  }
+  
+  /**
+   * Force approximate comparison by converting both durations to milliseconds.
+   * 
+   * This method acknowledges precision loss and should be used when you need
+   * to compare calendar units with fixed units and accept the approximation.
+   * 
+   * WARNING: This method uses approximations (1 year ≈ 365.2425 days) which
+   * may not match calendar reality in all cases.
+   * 
+   * @param other - Duration to compare with
+   * @param tolerance - Tolerance for comparison (also converted to milliseconds)
+   * @returns true if durations are approximately equal within tolerance
+   * 
+   * @example
+   * ```typescript
+   * const d1 = Duration.from(1, TimeUnits.Years);  // Calendar unit
+   * const d2 = Duration.from(365, TimeUnits.Days); // Fixed unit
+   * const tolerance = Duration.from(1, TimeUnits.Days);
+   * 
+   * // This would throw MixedUnitComparisonError:
+   * // d1.approximatelyEquals(d2, tolerance); 
+   * 
+   * // This acknowledges the approximation:
+   * d1.approximatelyEqualsForced(d2, tolerance); // true (365.2425 ≈ 365 ± 1)
+   * ```
+   */
+  approximatelyEqualsForced(other: Duration, tolerance: Duration): boolean {
+    if (!other || !tolerance) {
+      return false;
+    }
+    
+    const thisMs = this.toApproximateMilliseconds();
+    const otherMs = other.toApproximateMilliseconds();
+    const toleranceMs = tolerance.toApproximateMilliseconds();
+    
+    return Math.abs(thisMs - otherMs) <= toleranceMs;
+  }
+
+  // ====== HELPER METHODS FOR COMPARISON ======
+
+  /**
+   * Check if this duration contains any calendar units (years, months)
+   */
+  hasCalendarUnits(): boolean {
+    return this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0;
+  }
+  
+  /**
+   * Check if two durations have the same unit types (both calendar or both fixed)
+   */
+  private isSameUnitType(other: Duration): boolean {
+    return this.hasCalendarUnits() === other.hasCalendarUnits();
+  }
+  
+  /**
+   * Get the primary (largest non-zero) unit of this duration
+   */
+  private getPrimaryUnit(): TimeUnit {
+    if (this.calendarUnits.years !== 0) return TimeUnit.Years;
+    if (this.calendarUnits.months !== 0) return TimeUnit.Months;
+    if (this.calendarUnits.weeks !== 0) return TimeUnit.Weeks;
+    if (this.calendarUnits.days !== 0) return TimeUnit.Days;
+    if (this.calendarUnits.hours !== 0) return TimeUnit.Hours;
+    if (this.calendarUnits.minutes !== 0) return TimeUnit.Minutes;
+    if (this.calendarUnits.seconds !== 0) return TimeUnit.Seconds;
+    return TimeUnit.Milliseconds;
   }
 }

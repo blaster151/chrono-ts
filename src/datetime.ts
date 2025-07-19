@@ -7,7 +7,8 @@ import { convertToTimeZone, isInDST, getTimeZoneName } from './timezone';
 import { DateTimeConfig } from './config';
 
 // Re-export types and variables for backward compatibility
-export { TimeUnit, RelativeUnit, RelativeCutoff, FromNowOptions } from './types';
+export { TimeUnit, RelativeUnit, RelativeCutoff } from './types';
+export type { FromNowOptions } from './types';
 export { lastSuccessfulSQLFormat };
 export { Duration };
 
@@ -1823,6 +1824,40 @@ export class DateTime {
    */
   static fromISO9075(input: string): DateTime | null {
     return parseISO9075(input);
+  }
+
+  /**
+   * Check if two DateTime instances are approximately equal within tolerance.
+   * 
+   * This method compares points in time, accounting for potential small differences
+   * due to parsing, timezone conversions, or precision limits.
+   * 
+   * Unlike Duration comparison, DateTime comparison is always done in milliseconds
+   * since we're comparing absolute points in time.
+   * 
+   * @param other - DateTime to compare with
+   * @param tolerance - Duration tolerance for comparison (converted to milliseconds)
+   * @returns true if DateTimes are within tolerance of each other
+   * 
+   * @example
+   * ```typescript
+   * const dt1 = DateTime.from('2024-01-15T10:30:00Z');
+   * const dt2 = DateTime.from('2024-01-15T10:30:01Z');
+   * const tolerance = Duration.from(2, TimeUnits.Seconds);
+   * 
+   * dt1.approximatelyEquals(dt2, tolerance); // true (1 second ≤ 2 seconds)
+   * ```
+   */
+  approximatelyEquals(other: DateTime, tolerance: Duration): boolean {
+    if (!other || !tolerance) {
+      return false;
+    }
+    
+    const thisMs = this.getTime();
+    const otherMs = other.getTime();
+    const toleranceMs = Math.abs(tolerance.as(TimeUnit.Milliseconds));
+    
+    return Math.abs(thisMs - otherMs) <= toleranceMs;
   }
 }
 

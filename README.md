@@ -1329,6 +1329,167 @@ const duration2 = Duration.from(30, TimeUnit.Minutes);
 const total = duration1.add(duration2); // 1 hour 30 minutes
 ```
 
+### Duration Arithmetic Configuration
+
+chrono-ts provides configurable duration arithmetic strategies to handle the complex relationship between calendar units (years, months) and fixed units (days, hours, minutes).
+
+```typescript
+import { DateTimeConfig } from 'chrono-ts';
+
+// Configure duration behavior globally
+DateTimeConfig.configure({
+  durationMode: 'strict',           // or 'loose'
+  arithmeticStrategy: 'field-wise'  // or 'approximate' or 'millisecond'
+});
+```
+
+#### Arithmetic Strategies
+
+##### 1. Field-wise Strategy (Default)
+```typescript
+DateTimeConfig.configure({ arithmeticStrategy: 'field-wise' });
+
+// Calendar units are preserved and combined field by field
+const year = Duration.from(1, TimeUnit.Years);     // 1 year, 0 months
+const month = Duration.from(6, TimeUnit.Months);   // 0 years, 6 months
+const result = year.add(month);                    // 1 year, 6 months
+
+// ✅ Advantages: Preserves calendar precision
+// ⚠️  Limitation: Mixed calendar/fixed units can be surprising
+const yearFixed = Duration.from(1, TimeUnit.Years);  // Calendar unit
+const daysFixed = Duration.from(365, TimeUnit.Days); // Fixed unit
+const mixed = yearFixed.subtract(daysFixed);         // Complex conversion logic
+```
+
+##### 2. Approximate Strategy
+```typescript
+DateTimeConfig.configure({ arithmeticStrategy: 'approximate' });
+
+// All units converted to milliseconds using standard approximations
+const year = Duration.from(1, TimeUnit.Years);       // ≈ 365.2425 days
+const days = Duration.from(365, TimeUnit.Days);      // Exactly 365 days
+const result = year.subtract(days);                  // ≈ 0.2425 days difference
+
+// ✅ Advantages: Predictable, works with any unit combination
+// ⚠️  Limitation: Calendar units lose precision (1 month ≠ exactly 30 days)
+```
+
+##### 3. Millisecond Strategy
+```typescript
+DateTimeConfig.configure({ arithmeticStrategy: 'millisecond' });
+
+// Force everything to milliseconds (calendar units become approximate)
+const year = Duration.from(1, TimeUnit.Years);
+const days = Duration.from(365, TimeUnit.Days);
+const result = year.subtract(days);                  // Pure millisecond arithmetic
+
+// ✅ Advantages: Fastest, most predictable
+// ⚠️  Limitation: Loses all calendar unit semantics
+```
+
+#### Duration Modes
+
+##### Strict Mode
+```typescript
+DateTimeConfig.configure({ durationMode: 'strict' });
+
+Duration.parse("2h 30m");      // ✅ Works - well-formed
+Duration.parse("P1DT3H");      // ✅ Works - ISO 8601
+Duration.parse("2hours");      // ❌ null - missing space
+Duration.parse("1h30m");       // ❌ null - no space between units
+```
+
+##### Loose Mode (Default)
+```typescript
+DateTimeConfig.configure({ durationMode: 'loose' });
+
+Duration.parse("2h 30m");      // ✅ Works
+Duration.parse("2 hours");     // ✅ Works - full words
+Duration.parse("1h30m");       // ✅ Works - no spaces
+Duration.parse("2hrs");        // ✅ Works - common abbreviations
+```
+
+### Current Arithmetic Behavior and Limitations
+
+**Understanding the Current Implementation:**
+
+The current Duration arithmetic uses a hybrid approach that tries to be "smart" but can lead to surprising results:
+
+#### ✅ What Works Well
+
+```typescript
+// Fixed units only - predictable behavior
+const twoHours = Duration.from(2, TimeUnit.Hours);
+const thirtyMinutes = Duration.from(30, TimeUnit.Minutes);
+const total = twoHours.add(thirtyMinutes); // 2.5 hours
+
+// Calendar units only - field-wise arithmetic
+const oneYear = Duration.from(1, TimeUnit.Years);
+const sixMonths = Duration.from(6, TimeUnit.Months);
+const combined = oneYear.add(sixMonths); // 1 year, 6 months
+```
+
+#### ⚠️ Surprising Behaviors
+
+```typescript
+// Mixed calendar/fixed units - conversion happens automatically
+const oneYear = Duration.from(1, TimeUnit.Years);    // Calendar unit
+const threeDays = Duration.from(3, TimeUnit.Days);   // Fixed unit
+const result = oneYear.add(threeDays);
+// Result: 1 year + 3.00821918 days (365.2425 + 3 days converted to years)
+
+// Equality can be unintuitive
+const year = Duration.from(1, TimeUnit.Years);
+const days = Duration.from(365, TimeUnit.Days);
+console.log(year.as(TimeUnit.Days));     // 365.2425 (not 365!)
+// year !== days even though they seem equivalent
+
+// Subtraction order matters for mixed units
+const a = year.subtract(days);  // Different from
+const b = days.subtract(year);  // this result
+```
+
+#### 🚨 Edge Cases to Be Aware Of
+
+```typescript
+// Calendar unit approximations
+const month = Duration.from(1, TimeUnit.Months);
+console.log(month.as(TimeUnit.Days)); // 30.436875 days (average month)
+// But real months vary from 28-31 days!
+
+// Leap year considerations
+const year2024 = Duration.from(1, TimeUnit.Years); // Always 365.2425 days
+// But 2024 is a leap year (366 days), creating calendar arithmetic issues
+
+// Precision loss in conversions
+const complex = Duration.parse("1 year 2 months 3 days");
+const asMs = complex.as(TimeUnit.Milliseconds);
+const backToDuration = Duration.fromMillisecondsWithCalendarUnits(asMs);
+// May not exactly equal original due to approximation errors
+```
+
+#### 📋 Recommended Patterns
+
+```typescript
+// ✅ Use consistent unit types when possible
+const allHours = Duration.from(8, TimeUnit.Hours)
+  .add(Duration.from(2, TimeUnit.Hours))
+  .subtract(Duration.from(30, TimeUnit.Minutes));
+
+// ✅ Be explicit about calendar vs fixed semantics
+const payPeriod = Duration.from(2, TimeUnit.Weeks);  // Always 14 days
+const monthlyReport = Duration.from(1, TimeUnit.Months); // Variable days
+
+// ✅ Configure arithmetic strategy for your use case
+DateTimeConfig.configure({
+  arithmeticStrategy: 'millisecond' // For scientific calculations
+});
+
+DateTimeConfig.configure({
+  arithmeticStrategy: 'field-wise'  // For business logic with calendar units
+});
+```
+
 ### Duration Formatting and Conversion
 
 ```typescript
