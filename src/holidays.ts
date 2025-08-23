@@ -62,18 +62,31 @@ export const holidays: Holiday[] = [
   { name: "Hanukkah End", date: "2024-01-02", type: "floating", region: "IL" }
 ];
 
+// Private variable for user-defined holidays
+let userDefinedHolidays: Holiday[] = [];
+
+// Allows consumers to define their own holiday set programmatically
+export function setCustomHolidays(custom: Holiday[]) {
+  userDefinedHolidays = custom;
+}
+
+// Helper function to get all holidays (built-in + user-defined)
+function getAllHolidays(): Holiday[] {
+  return [...holidays, ...userDefinedHolidays];
+}
+
 /**
  * Check if a date string represents a holiday in the specified regions
  */
 export function isHoliday(dateStr: string, regions: HolidayRegion[]): boolean {
-  return holidays.some(holiday => 
+  return getAllHolidays().some(holiday => 
     regions.includes(holiday.region) && holiday.date === dateStr
   );
 }
 
 export function getHolidayName(date: DateTime, regions: HolidayRegion[]): string | null {
   const dateStr = date.format('YYYY-MM-DD');
-  const holiday = holidays.find(h => 
+  const holiday = getAllHolidays().find(h => 
     regions.includes(h.region) && h.date === dateStr
   );
   return holiday ? holiday.name : null;

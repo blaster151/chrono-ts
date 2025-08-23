@@ -124,20 +124,16 @@ export class Recurrence {
     });
   }
 
-  public onNthWeekdayOfMonth(n: number, weekday: string): Recurrence {
-    const dayMap: Record<string, number> = {
-      sunday: 0,
-      monday: 1,
-      tuesday: 2,
-      wednesday: 3,
-      thursday: 4,
-      friday: 5,
-      saturday: 6
-    };
-    const day = dayMap[weekday.toLowerCase()];
-    if (day === undefined) {
-      throw new Error(`Invalid weekday: ${weekday}`);
+  /**
+   * Matches the Nth occurrence of a specific weekday within the month (e.g., 2nd Tuesday)
+   */
+  public onNthWeekdayOfMonth(n: number, weekday: WeekDay): Recurrence {
+    // Basic error handling: if n <= 0 or n > 5, throw an error
+    if (n <= 0 || n > 5) {
+      throw new Error(`Invalid nth value: ${n}. Must be between 1 and 5.`);
     }
+
+    const day = weekday;
 
     // Special handling for monthly recurrences: generate nth weekday for each month
     if (this.unit === TimeUnit.Months) {
@@ -168,6 +164,8 @@ export class Recurrence {
           }
           daysToAdd += (n - 1) * 7;
           const nthWeekday = firstOfMonth.add(daysToAdd, TimeUnit.Days);
+          
+          // Only include if it's still in the same month
           if (nthWeekday.getMonth() === firstOfMonth.getMonth()) {
             results.push(nthWeekday);
           }
@@ -185,23 +183,106 @@ export class Recurrence {
 
     // For other units, use the filter approach
     return this.filter(dt => {
+      // First check if the date is the correct weekday
+      if (dt.getDay() !== day) {
+        return false;
+      }
+      
+      // Calculate which occurrence this is in the month
       const firstOfMonth = dt.startOf('month');
       const firstDayOfWeek = firstOfMonth.getDay();
       
-      // Calculate how many days to add to get to the target weekday
-      let daysToAdd = day - firstDayOfWeek;
-      if (daysToAdd < 0) {
-        daysToAdd += 7;
+      // Find the first occurrence of this weekday in the month
+      let daysToFirst = day - firstDayOfWeek;
+      if (daysToFirst < 0) {
+        daysToFirst += 7;
+      }
+      const firstOccurrence = firstOfMonth.add(daysToFirst, TimeUnit.Days);
+      
+      // Calculate how many weeks from the first occurrence this date is
+      const daysDiff = dt.diff(firstOccurrence, TimeUnit.Days) as number;
+      const weekDiff = Math.floor(daysDiff / 7);
+      const occurrenceNumber = weekDiff + 1;
+      
+      // Ensure the calculated date is still in the same month
+      const calculatedDate = firstOccurrence.add(weekDiff * 7, TimeUnit.Days);
+      if (calculatedDate.getMonth() !== dt.getMonth()) {
+        return false;
       }
       
-      // Add (n-1) * 7 days to get to the nth occurrence
-      daysToAdd += (n - 1) * 7;
+      // Check if this is the nth occurrence
+      return occurrenceNumber === n;
+    });
+  }
+
+  /**
+   * Filters to the last occurrence of a given weekday each month (e.g., last Friday)
+   */
+  public onLastWeekdayOfMonth(weekday: WeekDay): Recurrence {
+    const day = weekday;
+
+    // Special handling for monthly recurrences: generate last weekday for each month
+    if (this.unit === TimeUnit.Months) {
+      const self = this;
+      let newRecurrence = new Recurrence(this.startDate, {
+        interval: this.interval,
+        unit: this.unit,
+        maxOccurrences: this.maxOccurrences,
+        endDate: this.endDate,
+        filters: [...this.filters],
+      });
+      newRecurrence.get = function(): DateTime[] {
+        const results: DateTime[] = [];
+        let current = self.startDate.startOf('month');
+        let iterationCount = 0;
+        const MAX_ITERATIONS = 10000;
+        
+        while ((!this.maxOccurrences || results.length < this.maxOccurrences) &&
+               (!self.endDate || current.isBefore(self.endDate)) &&
+               iterationCount < MAX_ITERATIONS) {
+          iterationCount++;
+          // For each month, find the last weekday
+          const firstOfMonth = current;
+          const lastOfMonth = firstOfMonth.endOf('month');
+          
+          // Find the last occurrence of the target weekday in this month
+          let lastWeekday = lastOfMonth;
+          while (lastWeekday.getDay() !== day && lastWeekday.isAfter(firstOfMonth)) {
+            lastWeekday = lastWeekday.subtract(1, TimeUnit.Days);
+          }
+          
+          if (lastWeekday.getDay() === day) {
+            results.push(lastWeekday);
+          }
+          
+          // Always advance to the first of the next month
+          current = firstOfMonth.add(1, TimeUnit.Months);
+        }
+        return results;
+      };
+      // If this.maxOccurrences is set, call .times() to ensure limit is respected
+      if (this.maxOccurrences) {
+        newRecurrence = newRecurrence.times(this.maxOccurrences);
+      }
+      return newRecurrence;
+    }
+
+    // For other units, use the filter approach
+    return this.filter(dt => {
+      // Check if it matches the given weekday
+      if (dt.getDay() !== day) {
+        return false;
+      }
       
-      const nthWeekday = firstOfMonth.add(daysToAdd, TimeUnit.Days);
+      // If start date is not at the beginning of the month, exclude dates from the start month
+      // This ensures we don't include partial months
+      if (this.startDate.getDate() > 1 && dt.getMonth() === this.startDate.getMonth() && dt.getYear() === this.startDate.getYear()) {
+        return false;
+      }
       
-      // Check if this nth weekday exists in this month and matches our date
-      return nthWeekday.getMonth() === dt.getMonth() && 
-             nthWeekday.getDate() === dt.getDate();
+      // Check if adding 7 days would move it out of the month
+      const nextWeek = dt.add(7, TimeUnit.Days);
+      return nextWeek.getMonth() !== dt.getMonth();
     });
   }
 
