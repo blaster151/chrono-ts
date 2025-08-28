@@ -699,6 +699,10 @@ export class DateTime {
 
   // ✅ Get the time zone name
   getTimeZoneName(): string {
+    // Prefer the stored explicit timezone if present
+    if ((this as any)._timeZone) {
+      return (this as any)._timeZone;
+    }
     return getTimeZoneName();
   }
 

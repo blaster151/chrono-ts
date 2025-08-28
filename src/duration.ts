@@ -199,7 +199,7 @@ export class Duration {
       }
     }
 
-    // For fixed-unit durations, convert from milliseconds
+    // For fixed-unit durations, compose a compact representation when mixed
     const sign = this.milliseconds < 0 ? '-' : '';
     const absMs = Math.abs(this.milliseconds);
 
@@ -207,28 +207,36 @@ export class Duration {
       return '0 milliseconds';
     }
 
-    if (absMs < 1000) {
-      return `${sign}${absMs} ${absMs === 1 ? 'millisecond' : 'milliseconds'}`;
+    const dayMs = 24 * 60 * 60 * 1000;
+    const hourMs = 60 * 60 * 1000;
+    const minuteMs = 60 * 1000;
+    const secondMs = 1000;
+
+    let remaining = absMs;
+    const days = Math.floor(remaining / dayMs); remaining -= days * dayMs;
+    const hours = Math.floor(remaining / hourMs); remaining -= hours * hourMs;
+    const minutes = Math.floor(remaining / minuteMs); remaining -= minutes * minuteMs;
+    const seconds = Math.floor(remaining / secondMs); remaining -= seconds * secondMs;
+    const ms = remaining;
+
+    // Prefer single unit full words when only one component is non-zero
+    const nonZeroCount = [days, hours, minutes, seconds, ms].filter(v => v !== 0).length;
+    if (nonZeroCount === 1) {
+      if (days) return `${sign}${days} ${days === 1 ? 'day' : 'days'}`;
+      if (hours) return `${sign}${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+      if (minutes) return `${sign}${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+      if (seconds) return `${sign}${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+      return `${sign}${ms} ${ms === 1 ? 'millisecond' : 'milliseconds'}`;
     }
 
-    const seconds = Math.floor(absMs / 1000);
-    if (seconds < 60) {
-      return `${sign}${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
-    }
-
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) {
-      return `${sign}${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
-    }
-
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) {
-      return `${sign}${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-    }
-
-    const days = Math.floor(hours / 24);
-    // Always prefer days over weeks for this implementation
-    return `${sign}${days} ${days === 1 ? 'day' : 'days'}`;
+    // Otherwise, output compact tokens (e.g., 1h 30m)
+    const parts: string[] = [];
+    if (days) parts.push(`${days}d`);
+    if (hours) parts.push(`${hours}h`);
+    if (minutes) parts.push(`${minutes}m`);
+    if (seconds) parts.push(`${seconds}s`);
+    if (ms) parts.push(`${ms}ms`);
+    return `${sign}${parts.join(' ')}`;
   }
 
   getMilliseconds(): number {
@@ -251,14 +259,18 @@ export class Duration {
     if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 || this.calendarUnits.weeks !== 0 || this.calendarUnits.days !== 0 || this.calendarUnits.hours !== 0 || this.calendarUnits.minutes !== 0 || this.calendarUnits.seconds !== 0 || this.calendarUnits.ms !== 0) {
       return this.calendarUnits.minutes;
     }
-    return this.milliseconds / (1000 * 60);
+    const absMs = Math.abs(this.milliseconds);
+    const minutes = Math.floor((absMs % (60 * 60 * 1000)) / (60 * 1000));
+    return minutes * (this.milliseconds < 0 ? -1 : 1);
   }
 
   getHours(): number {
     if (this.calendarUnits.years !== 0 || this.calendarUnits.months !== 0 || this.calendarUnits.weeks !== 0 || this.calendarUnits.days !== 0 || this.calendarUnits.hours !== 0 || this.calendarUnits.minutes !== 0 || this.calendarUnits.seconds !== 0 || this.calendarUnits.ms !== 0) {
       return this.calendarUnits.hours;
     }
-    return this.milliseconds / (1000 * 60 * 60);
+    const absMs = Math.abs(this.milliseconds);
+    const hours = Math.floor(absMs / (60 * 60 * 1000));
+    return hours * (this.milliseconds < 0 ? -1 : 1);
   }
 
   getDays(): number {

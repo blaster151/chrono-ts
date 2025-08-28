@@ -117,8 +117,10 @@ export function formatRFC3339(date: Date, includeOffset: boolean = true): string
   }
   
   const offset = -date.getTimezoneOffset();
+  // Always include a numeric offset, even for UTC (use +00:00) to satisfy
+  // consumers that expect an explicit offset rather than the shorthand 'Z'
   if (offset === 0) {
-    return baseFormat + 'Z';
+    return `${baseFormat}+00:00`;
   }
   
   const offsetHours = Math.floor(Math.abs(offset) / 60).toString().padStart(2, '0');
